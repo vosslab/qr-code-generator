@@ -6,6 +6,8 @@
 
 - Add a repo-local QR generator with PNG, lossless WebP, and SVG output, solid
   colors, diagonal gradients, five module styles, and center logos.
+- Add a README quick start and a scannable, gradient-styled QR code for the
+  GitHub repository.
 
 ### Behavior or Interface Changes
 
