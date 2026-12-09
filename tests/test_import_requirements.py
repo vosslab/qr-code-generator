@@ -59,6 +59,7 @@ IMPORT_REQUIREMENT_ALIASES = {
 	"screencapturekit": "pyobjc-framework-ScreenCaptureKit",
 	"skimage": "scikit-image",
 	"yaml": "pyyaml",
+	"zxingcpp": "zxing-cpp",
 }
 REQ_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+")
 
