@@ -33,6 +33,12 @@ def hex_color(value: str) -> str:
 
 
 #============================================
+def background_color(value: str) -> str:
+	"""Accept a solid RGB color or a transparent background."""
+	return 'transparent' if value.lower() == 'transparent' else hex_color(value)
+
+
+#============================================
 def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 	"""Parse the command line and check the output suffix and raster scale."""
 	parser = argparse.ArgumentParser(description=__doc__)
@@ -45,8 +51,8 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 		help='shape for data modules (default: square)')
 	parser.add_argument('-x', '--box-size', dest='box_size', type=int, default=DEFAULT_BOX_SIZE,
 		help='raster pixels per module (default: %(default)s)')
-	parser.add_argument('-B', '--background', dest='background', type=hex_color, default='#ffffff',
-		help='background color as #RRGGBB (default: white)')
+	parser.add_argument('-B', '--background', dest='background', type=background_color, default='#ffffff',
+		help='background as #RRGGBB or transparent (default: white)')
 	foreground = parser.add_mutually_exclusive_group()
 	foreground.add_argument('-f', '--foreground', dest='foreground', type=hex_color, default='#000000',
 		help='solid module color as #RRGGBB (default: black)')
@@ -63,8 +69,8 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 
 
 #============================================
-def logo_plate(roles: list[tuple[int, ...]]) -> tuple[int, int]:
-	"""Find a centered square covering only data modules."""
+def logo_plate(roles: list[tuple[int, ...]]) -> tuple[int, int] | None:
+	"""Find a centered square covering only data modules, if one fits."""
 	size = len(roles)
 	side = size // 5
 	if side % 2 == 0:
@@ -73,25 +79,38 @@ def logo_plate(roles: list[tuple[int, ...]]) -> tuple[int, int]:
 		start = (size - width) // 2
 		if all(role in DATA_ROLES for row in roles[start:start + width] for role in row[start:start + width]):
 			return start + QUIET_ZONE, width
-	raise ValueError('there is no room for a center logo without covering QR patterns')
+	return None
 
 
 #============================================
-def embed_logo(svg: xml.etree.ElementTree.Element, path: pathlib.Path, background: str,
-		roles: list[tuple[int, ...]]) -> None:
-	"""Add an opaque plate and embed the logo as normalized PNG."""
+def make_symbol(payload: str, with_logo: bool) -> segno.QRCode:
+	"""Choose the smallest symbol with room for the requested centered logo."""
+	qr = segno.make_qr(payload, error='H', encoding='utf-8', eci=True)
+	if not with_logo:
+		return qr
+	for version in range(qr.version, max(segno.consts.SYMBOL_CAPACITY) + 1):
+		if qr.version != version:
+			qr = segno.make_qr(payload, version=version, error='H', encoding='utf-8', eci=True)
+		if logo_plate(list(qr.matrix_iter(border=0, verbose=True))) is not None:
+			return qr
+	raise ValueError('no QR version has room for a centered logo; use a shorter payload or omit the logo')
+
+
+#============================================
+def embed_logo(svg: xml.etree.ElementTree.Element, path: pathlib.Path,
+		plate: tuple[int, int]) -> None:
+	"""Embed the normalized PNG in the space reserved for it."""
 	# Allow-list raster formats and re-encode pixels without source metadata.
 	with PIL.Image.open(path, formats=('PNG', 'JPEG', 'WEBP')) as image:
 		if getattr(image, 'is_animated', False):
 			raise ValueError('the center logo must be a single-frame PNG, JPEG, or WebP')
 		logo = PIL.ImageOps.exif_transpose(image).convert('RGBA')
-	start, width = logo_plate(roles)
+	start, width = plate
 	logo.thumbnail((512, 512), PIL.Image.Resampling.LANCZOS)
 	logo.info.clear()
 	with io.BytesIO() as png:
 		logo.save(png, format='PNG')
 		uri = 'data:image/png;base64,' + base64.b64encode(png.getvalue()).decode('ascii')
-	add_rectangle(svg, start, start, width, fill=background)
 	position = str(start + 0.5)
 	extent = str(width - 1)
 	xml.etree.ElementTree.SubElement(svg, 'image', x=position, y=position, width=extent, height=extent,
@@ -125,11 +144,15 @@ def render_svg(qr: segno.QRCode, style: str, foreground: str, background: str,
 		gradient: list[str] | None, logo: pathlib.Path | None) -> tuple[bytes, int]:
 	"""Render the symbol once with shared geometry for all output formats."""
 	roles = list(qr.matrix_iter(border=0, verbose=True))
+	plate = logo_plate(roles) if logo is not None else None
+	if logo is not None and plate is None:
+		raise ValueError('there is no room for a center logo without covering QR patterns')
 	size = len(roles) + 2 * QUIET_ZONE
 	intrinsic_size = str(size * DEFAULT_BOX_SIZE)
 	svg = xml.etree.ElementTree.Element('svg', xmlns='http://www.w3.org/2000/svg',
 		viewBox=f'0 0 {size} {size}', width=intrinsic_size, height=intrinsic_size)
-	add_rectangle(svg, 0, 0, size, fill=background)
+	if background != 'transparent':
+		add_rectangle(svg, 0, 0, size, fill=background)
 	data_color = foreground
 	if gradient is not None:
 		end = str(size - QUIET_ZONE)
@@ -143,17 +166,19 @@ def render_svg(qr: segno.QRCode, style: str, foreground: str, background: str,
 		data_color = 'url(#qr-gradient)'
 	patterns = xml.etree.ElementTree.SubElement(svg, 'g', fill=foreground)
 	data = xml.etree.ElementTree.SubElement(svg, 'g', fill=data_color)
+	logo_start, logo_width = plate if plate is not None else (0, 0)
+	logo_end = logo_start + logo_width
 	for y, row in enumerate(qr.matrix, start=QUIET_ZONE):
 		for x, bit in enumerate(row, start=QUIET_ZONE):
-			if not bit:
+			if not bit or (logo_start <= x < logo_end and logo_start <= y < logo_end):
 				continue
 			role = roles[y - QUIET_ZONE][x - QUIET_ZONE]
 			if role == segno.consts.TYPE_DATA_DARK:
 				add_module(data, x, y, style)
 			else:
 				add_rectangle(patterns, x, y, 1)
-	if logo is not None:
-		embed_logo(svg, logo, background, roles)
+	if logo is not None and plate is not None:
+		embed_logo(svg, logo, plate)
 	payload = xml.etree.ElementTree.tostring(svg, encoding='utf-8', xml_declaration=True)
 	return payload, size
 
@@ -193,13 +218,12 @@ def main() -> None:
 	"""Generate one QR code from the supplied command-line options."""
 	parser, args = parse_args()
 	try:
-		qr = segno.make_qr(args.url, error='H', encoding='utf-8', eci=True)
-	except segno.DataOverflowError:
-		parser.error('the text is too long for a single QR code at error correction H')
-	try:
+		qr = make_symbol(args.url, args.logo is not None)
 		svg, size = render_svg(qr, args.style, args.foreground, args.background, args.gradient, args.logo)
 		payload = render_output(svg, args.output.suffix.lower(), size * args.box_size)
 		write_new_file(args.output, payload)
+	except segno.DataOverflowError:
+		parser.error('the text is too long for a single QR code at error correction H')
 	except (OSError, ValueError, PIL.Image.DecompressionBombError) as error:
 		parser.error(str(error))
 

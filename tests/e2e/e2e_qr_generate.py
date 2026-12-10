@@ -31,16 +31,18 @@ def load_image(output: pathlib.Path) -> PIL.Image.Image:
 	if output.suffix.lower() == '.svg':
 		raster = resvg_py.svg_to_bytes(svg_string=output.read_text(), width=512)
 		with PIL.Image.open(io.BytesIO(raster)) as image:
-			return image.convert('RGB')
+			return image.convert('RGBA')
 	with PIL.Image.open(output) as image:
 		assert image.format == output.suffix[1:].upper(), f'{output.name}: wrong image format'
-		return image.convert('RGB')
+		return image.convert('RGBA')
 
 
 #============================================
 def verify_payload(output: pathlib.Path, payload: str) -> PIL.Image.Image:
 	"""Verify the file decodes to the exact text and return the rendered image."""
-	image = load_image(output)
+	source = load_image(output)
+	image = PIL.Image.new('RGB', source.size, '#EEF3FA')
+	image.paste(source, mask=source.getchannel('A'))
 	code = zxingcpp.read_barcode(image, formats=zxingcpp.BarcodeFormat.QRCode)
 	assert code is not None, f'{output.name}: ZXing could not decode QR code'
 	assert code.text == payload, f'{output.name}: decoded {code.text!r}, expected {payload!r}'
@@ -66,6 +68,17 @@ def check_exports(directory: pathlib.Path) -> None:
 		result = run_cli(payload, styled, '--style', 'rounded', *styled_options)
 		assert result.returncode == 0, f'{styled.name}: {result.stderr}'
 		styled_outputs.append(styled)
+		transparent = directory / f'transparent.{extension}'
+		options = ('--background', 'transparent', '--logo', str(logo))
+		result = run_cli(payload, transparent, *options)
+		assert result.returncode == 0, f'{transparent.name}: {result.stderr}'
+		image = load_image(transparent)
+		center = (image.width // 2, image.height // 2)
+		assert image.getpixel((0, 0))[3] == 0, f'{transparent.name}: expected transparent border'
+		assert image.getpixel(center) == (*logo_pixel, 255), f'{transparent.name}: logo missing'
+		assert image.getpixel((center[0], center[1] - image.height // 16))[3] == 0, (
+			f'{transparent.name}: background around the logo is opaque')
+		verify_payload(transparent, payload)
 	square = directory / 'square.png'
 	result = run_cli(payload, square, *styled_options)
 	assert result.returncode == 0, f'{square.name}: {result.stderr}'
@@ -81,6 +94,13 @@ def check_exports(directory: pathlib.Path) -> None:
 	colors = [stop.get('stop-color', '').lower() for stop in stops]
 	assert colors == ['#14315b', '#24604d'], 'SVG does not contain both requested gradient colors'
 	assert load_image(square).tobytes() != load_image(styled_outputs[0]).tobytes(), 'Rounded style missing'
+
+	long_url = 'https://example.org/course/tutorials/sample-peer-review-worksheet/edit?usp=sharing&week=14'
+	dense = directory / 'long-link.webp'
+	result = run_cli(long_url, dense, '--style', 'rounded', '--logo', str(directory / 'moved.png'))
+	assert result.returncode == 0, result.stderr
+	image = verify_payload(dense, long_url)
+	assert image.getpixel((image.width // 2, image.height // 2)) == logo_pixel, 'Long link lost its logo'
 
 
 #============================================

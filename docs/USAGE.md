@@ -29,12 +29,16 @@ source source_me.sh && python3 qr_generate.py -u 'https://example.org/show' \
   two colors from upper left to lower right. Use either with `--background`
   and quote hex colors as `'#RRGGBB'`. Use dark module colors on a light
   background for scanning.
+- `--background transparent` lets the surface below show through the code,
+  including the quiet zone and the space around a center logo. Place dark
+  codes on a light, even surface and check that they scan in place.
 - `--style` accepts `square`, `rounded`, `circle`, `gapped-square`, and
   `gapped-circle`. Use `circle` for legacy `large-circle`. `spaced-square`
   is an alias for `gapped-square`.
 - `--logo` takes a local PNG, JPEG, or WebP image. SVG embeds the logo so the
-  file can travel on its own. If the symbol's functional patterns leave too
-  little room in the center, try a shorter payload or omit the logo.
+  file can travel on its own. If the smallest symbol has an alignment pattern
+  in the center, the generator picks the smallest larger symbol that gives
+  the logo room and keeps the alignment pattern clear.
 - `--box-size` sets pixels per module for PNG and WebP. The default is 16.
   Use SVG for images larger than 8192 pixels per side. Each format uses a
   four-module quiet zone and error correction level H.
