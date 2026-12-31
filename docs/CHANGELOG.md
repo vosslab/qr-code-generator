@@ -4,6 +4,9 @@
 
 ### Additions and New Features
 
+- Add six rounds of simulated annealing to the LEGO Bubbles CLI with
+  `--optimize`. Require ZXing and Apple Vision to read the flat image and
+  angled LDraw render before saving the smallest passing finalist.
 - Merge diagonal dot pairs into macaroni tiles and fit quarter-round tiles
   against the inner edges of 6 x 6 rings to allow more large bubbles.
 - Use tiles for every 1 x 1 piece. Allow 98138 round tiles inside 6 x 6 rings

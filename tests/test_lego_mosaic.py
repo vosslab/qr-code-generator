@@ -5,8 +5,12 @@ import math
 
 # PIP3 modules
 import pytest
+import resvg_py
 
 # local repo modules
+import response_code_lib.anneal as anneal
+import response_code_lib.lego_svg as lego_svg
+import response_code_lib.scan as scan
 import response_code_lib.lego_mosaic as lego_mosaic
 
 
@@ -69,3 +73,23 @@ def test_layout_preserves_qr_cells(style: str, dark_colors: set[str], covers_lig
 	affected = {words[cell] for cell in changes & words.keys()}
 	for block in (0, 1):
 		assert sum(word % 2 == block for word in affected) <= 9
+
+
+#============================================
+def test_annealed_bubbles() -> None:
+	"""Only data tiles can disappear, and a different payload must fail verification."""
+	payload = 'https://niltc.org'
+	qr, pieces = lego_mosaic.make_layout(payload, 'lego-bubbles', None, 'Green')
+	layouts = anneal.candidates(qr, pieces)
+	assert len(layouts[0]) < len(pieces)
+	assert layouts[-1] == pieces
+	assert layouts == sorted(layouts, key=len)
+	words = lego_mosaic.data_words(qr)
+	for layout in layouts:
+		assert set(layout) <= set(pieces)
+		for piece in set(pieces) - set(layout):
+			assert piece.part in anneal.BUBBLE_PARTS
+			assert anneal.coverage(piece, 1) <= words.keys()
+	image = resvg_py.svg_to_bytes(svg_string=lego_svg.render_svg(layouts[0]).decode())
+	assert scan.decodes(image, payload)
+	assert scan.check_views(layouts[0], image, 'different') is None

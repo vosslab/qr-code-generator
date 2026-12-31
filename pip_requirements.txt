@@ -1,3 +1,4 @@
 pillow
 resvg-py
 segno
+zxing-cpp

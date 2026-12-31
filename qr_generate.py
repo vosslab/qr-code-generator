@@ -5,6 +5,7 @@
 import re
 import argparse
 import pathlib
+import subprocess
 
 # PIP3 modules
 import segno
@@ -12,6 +13,9 @@ import PIL.Image
 import resvg_py
 
 # Local modules
+import response_code_lib.anneal as anneal
+import response_code_lib.scan as scan
+import response_code_lib.lego_svg as lego_svg
 import response_code_lib.design as design
 import response_code_lib.images as images
 import response_code_lib.lego_ldraw as lego_ldraw
@@ -66,9 +70,13 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 	foreground.add_argument('-g', '--gradient', dest='gradient', type=hex_color, nargs=2,
 		metavar=('START', 'END'), help='diagonal gradient using two #RRGGBB colors')
 	parser.add_argument('--lossless', action='store_true', help='encode WebP losslessly (default: quality 95)')
+	parser.add_argument('--optimize', action='store_true',
+		help='minimize LEGO Bubbles pieces with ZXing and Apple Vision checks on macOS')
 	parser.add_argument('--fill-baseplate', action=argparse.BooleanOptionalAction,
 		help='fill the LEGO board by default. Disable for a full four-stud border')
 	args = parser.parse_args()
+	if args.optimize and args.style != 'lego-bubbles':
+		parser.error('--optimize requires --style lego-bubbles')
 	if args.lossless and args.output.suffix.lower() != '.webp':
 		parser.error('--lossless requires a .webp output')
 	if not args.url:
@@ -130,9 +138,25 @@ def main() -> None:
 	try:
 		suffix = args.output.suffix.lower()
 		logo = images.normalize_logo(args.logo) if args.logo is not None else None
-		svg, size, _, pieces = design.generate(args.url, args.style, args.foreground, args.background,
+		svg, size, qr, pieces = design.generate(args.url, args.style, args.foreground, args.background,
 			args.gradient, logo, args.fill_baseplate is not False)
-		outputs = {args.output: render_output(svg, suffix, size, args.box_size, args.lossless)}
+		outputs = {}
+		if args.optimize:
+			for candidate in anneal.candidates(qr, pieces):
+				print(f'Checking {len(candidate)} pieces with ZXing and Apple Vision...', flush=True)
+				svg = lego_svg.render_svg(candidate)
+				image = render_output(svg, suffix, size, args.box_size, args.lossless)
+				flat = render_output(svg, '.png', size, args.box_size, False) if suffix == '.svg' else image
+				view = scan.check_views(candidate, flat, args.url)
+				if view is not None:
+					outputs[args.output.with_suffix('.angled.webp')] = view
+					pieces = candidate
+					break
+			else:
+				raise ValueError('no layout passed both readers on both views')
+		else:
+			image = render_output(svg, suffix, size, args.box_size, args.lossless)
+		outputs[args.output] = image
 		if pieces:
 			ldr_path = args.output.with_suffix('.ldr')
 			outputs[ldr_path] = lego_ldraw.render_ldraw(pieces, ldr_path.name)
@@ -140,7 +164,7 @@ def main() -> None:
 		write_new_files(outputs)
 	except segno.DataOverflowError:
 		parser.error('the text is too long for a single QR code at error correction H')
-	except (OSError, ValueError, PIL.Image.DecompressionBombError) as error:
+	except (subprocess.CalledProcessError, OSError, ValueError, PIL.Image.DecompressionBombError) as error:
 		parser.error(str(error))
 
 

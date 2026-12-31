@@ -87,6 +87,29 @@ preview with your phone before building.
 
 ![Angled LDraw render of Lime Bubbles pieces on a Bright Green baseplate](screenshots/lego_bubbles.webp)
 
+### Minimize the piece count on macOS
+
+```bash
+source source_me.sh && python3 qr_generate.py -u https://niltc.org \
+  --style lego-bubbles -B Green --optimize -o output/optimized.png
+```
+
+The CLI runs six rounds of simulated annealing. It removes and restores data
+tiles (98138, 15535, 25269, 27925 and 79393), allowing open arcs while keeping
+the board and QR function patterns fixed. Choose a color such as Lime that
+supports the bubble parts. The search tries the smallest finalists first,
+including the original layout as a fallback.
+
+ZXing and Apple Vision must both recover the exact text from the flat export
+and an angled LDraw render. SVG uses a raster preview at the selected box size.
+The CLI saves the passing render as `.angled.webp` alongside the usual files.
+If all layouts fail, it writes nothing. Test the build with your phone, as
+the search can use the entire correction budget.
+
+This CLI option requires macOS with Swift, BrickLink Studio 2.0, POV-Ray,
+`cwebp` and the sibling renderer at `../LEGO/nilbc-web/devel/render_track_model.py`.
+Install `zxing-cpp` with the other packages in `pip_requirements.txt`.
+
 ### Mondrian
 
 `lego-mondrian` uses Blue, Red, Yellow, and White tiles on a White baseplate.
