@@ -4,6 +4,9 @@
 
 ### Additions and New Features
 
+- Round the Bubbles finder frames and centers with quarter-round tiles and use
+  circular parts throughout the rest of the QR code.
+
 - Add a TypeScript QR designer for local preview and optional GitHub Pages hosting.
   Share Python generation, logo handling, LEGO layouts and build exports with the CLI.
 - Default WebP to quality 95 in both interfaces. Use `--lossless` or the Lossless WebP

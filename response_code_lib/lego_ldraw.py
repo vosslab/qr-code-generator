@@ -13,6 +13,7 @@ import response_code_lib.lego_catalog as lego_catalog
 LDRAW_PARTS = {'4032': '4032a', '4073': '6141'}
 
 PARTS = {
+	'25269': ('Tile 1 x 1 Quarter Round', 1, 1),
 	'3811': ('Baseplate 32 x 32', 32, 32),
 	'4186': ('Baseplate 48 x 48', 48, 48),
 	'3070b': ('Tile 1 x 1 with Groove', 1, 1),
@@ -52,7 +53,11 @@ def render_ldraw(pieces: list[lego_mosaic.Piece], filename: str) -> bytes:
 		size = board.width
 		x = -size * 10 + 10 + piece.x * 20 + (piece.width - 1) * 10
 		z = size * 10 - 10 - piece.y * 20 - (piece.height - 1) * 10
-		if angle:
+		if piece.part == '25269':
+			# The unrotated LDraw part curves toward the lower right in the board view.
+			matrix = ('-1 0 0 0 1 0 0 0 -1', '0 0 -1 0 1 0 1 0 0',
+				'1 0 0 0 1 0 0 0 1', '0 0 1 0 1 0 -1 0 0')[piece.turns]
+		elif angle:
 			matrix = '0 0 1 0 1 0 -1 0 0'
 		else:
 			matrix = '1 0 0 0 1 0 0 0 1'

@@ -24,14 +24,14 @@ the iPhone Camera app.
 
 Apple Vision and ZXing both decoded `https://niltc.org` from the two angled
 2352-pixel-wide LDraw renders. The light-on-dark Bubbles model uses closed stud
-centers on single-round pieces and totals 113 pieces including the baseplate.
+centers on single-round pieces and totals 162 pieces including the baseplate.
 The Mondrian model totals 161 pieces including the baseplate. The usage guide
 shows reduced-size copies of these renders. An independent integration review
 reproduced all four files per style; Apple Vision and ZXing passed on both
 styles. [USAGE.md](../../USAGE.md)
 
 The rounded finder prototype using part `25269` also decoded with Apple Vision
-and ZXing. The selected square finder patterns use 24 fewer pieces.
+and ZXing. Bubbles now rounds both the frame and center of each finder.
 
 ## Target behavior
 

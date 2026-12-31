@@ -66,8 +66,8 @@ pixels per stud.
 
 ### Bubbles
 
-`lego-bubbles` uses rounded data pieces and flat finder patterns. The example
-has 113 pieces including the 32-stud Bright Green baseplate.
+`lego-bubbles` uses circular pieces outside the three rounded finder patterns.
+The example uses 24 quarter-round tiles (25269) and totals 162 pieces including the 32-stud Bright Green baseplate.
 
 ![Angled LDraw render of Lime Bubbles pieces on a Bright Green baseplate](screenshots/lego_bubbles.webp)
 

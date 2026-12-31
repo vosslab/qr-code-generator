@@ -71,7 +71,15 @@ def render_piece(piece: lego_mosaic.Piece, bubbles: bool) -> str:
 	elif part == '4032':
 		svg += '<g mask="url(#axle-hole)">'
 
-	svg += bevel(piece.width, piece.height, part in ROUND_PARTS, bubbles)
+	if part == '25269':
+		svg += (
+			f'<g transform="rotate({90 * piece.turns} .5 .5)">'
+			'<path d="M.02 .98 A.96 .96 0 0 1 .98 .02 V.98Z"/>'
+			'<path d="M.07 .93 A.86 .86 0 0 1 .93 .07 V.93Z" fill="url(#plastic)" '
+			'stroke="#fff" stroke-opacity=".16" stroke-width=".03"/></g>'
+		)
+	else:
+		svg += bevel(piece.width, piece.height, part in ROUND_PARTS, bubbles)
 	if part in {'4032', '35480', '4073', '85861'}:
 		stud = 'open-stud' if part in {'35480', '85861'} else 'stud'
 		for y in range(piece.height):

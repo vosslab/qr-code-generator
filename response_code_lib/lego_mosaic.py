@@ -13,7 +13,6 @@ BASEPLATES = (('3811', 32), ('4186', 48))
 ROUND_2X2 = (('15535', '14769', '4032'), 2, 2)
 ROUND_PARTS = (
 	ROUND_2X2,
-	(('35480',), 2, 1),
 	(('98138', '4073', '85861'), 1, 1),
 )
 RECTANGULAR_TILES = (
@@ -33,6 +32,7 @@ class Piece:
 	y: int
 	width: int
 	height: int
+	turns: int = 0
 
 
 #============================================
@@ -98,6 +98,21 @@ def color_brightness(color: str) -> int:
 
 
 #============================================
+def finder_corners(cells: set[tuple[int, int]], start: int, side: int, color: str) -> list[Piece]:
+	"""Round both the seven-stud frame and three-stud center of each finder."""
+	part = '25269' if color in lego_catalog.AVAILABLE['25269'] else '4073'
+	last = start + side - 7
+	pieces = []
+	for x, y in ((start, start), (last, start), (start, last)):
+		for low, high in ((0, 6), (2, 4)):
+			corners = ((low, low), (high, low), (high, high), (low, high))
+			for turns, (dx, dy) in enumerate(corners):
+				cells.remove((y + dy, x + dx))
+				pieces.append(Piece(part, color, x + dx, y + dy, 1, 1, turns))
+	return pieces
+
+
+#============================================
 def make_layout(
 		payload: str, style: str, foreground: str | None, background: str | None,
 ) -> tuple[segno.QRCode, list[Piece]]:
@@ -131,12 +146,14 @@ def make_layout(
 		for x, (bit, role) in enumerate(zip(row, role_row), start=start):
 			if not bit:
 				light.add((y, x))
-			elif role == segno.consts.TYPE_DATA_DARK:
+			elif role == segno.consts.TYPE_DATA_DARK or (bubbles and role != segno.consts.TYPE_FINDER_PATTERN_DARK):
 				data_dark.add((y, x))
 			else:
 				functional_dark.add((y, x))
 
 	pieces = [board]
+	if bubbles:
+		pieces.extend(finder_corners(functional_dark, start, len(qr.matrix), dark_colors[0]))
 	pieces.extend(pack(functional_dark, dark_colors[:1], RECTANGULAR_TILES))
 	data_parts = ROUND_PARTS if bubbles else RECTANGULAR_TILES
 	if bubbles and color_brightness(dark_colors[0]) > color_brightness(background):
