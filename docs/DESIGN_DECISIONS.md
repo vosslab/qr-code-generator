@@ -21,3 +21,14 @@ authoritative code or contract document, rather than a person.
 
 **Owner.** <the authoritative code or contract doc>
 ```
+
+### Shared QR generation
+
+**Decision.** The TypeScript page runs the Python design code in a Pyodide worker.
+
+**Why.** A single packing algorithm keeps physical LEGO models and parts lists consistent.
+
+**Consequence.** The first browser load includes a Python runtime. The CLI still uses
+only Python dependencies. Canvas and resvg can produce small raster differences.
+
+**Owner.** `response_code_lib/design.py` and `src/worker.ts`.

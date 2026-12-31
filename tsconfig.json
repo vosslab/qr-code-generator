@@ -3,6 +3,7 @@
 		"target": "es2020",
 		"module": "esnext",
 		"moduleResolution": "bundler",
+		"resolveJsonModule": true,
 		"strict": true,
 		"noImplicitAny": true,
 		"noUncheckedIndexedAccess": true,
@@ -21,5 +22,5 @@
 		"sourceMap": true,
 		"lib": ["es2020", "dom", "dom.iterable"]
 	},
-	"include": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"]
+	"include": ["src/**/*.ts", "playwright.config.ts"]
 }

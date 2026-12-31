@@ -67,7 +67,8 @@ def check_exports(directory: pathlib.Path) -> None:
 		plain_image = verify_payload(plain, payload)
 		assert plain_image.getpixel((0, 0)) == (255, 255, 255), f'{plain.name}: expected white border'
 		styled = directory / f'styled.{extension}'
-		result = run_cli(payload, styled, '--style', 'rounded', *styled_options)
+		exact_colors = ['--lossless'] if extension == 'webp' else []
+		result = run_cli(payload, styled, '--style', 'rounded', *styled_options, *exact_colors)
 		assert result.returncode == 0, f'{styled.name}: {result.stderr}'
 		styled_outputs.append(styled)
 		transparent = directory / f'transparent.{extension}'

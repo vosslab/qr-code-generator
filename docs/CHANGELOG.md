@@ -4,7 +4,11 @@
 
 ### Additions and New Features
 
-- Generate Bubbles and Mondrian LEGO QR mosaics with PNG, lossless WebP, or SVG
+- Add a TypeScript QR designer for local preview and optional GitHub Pages hosting.
+  Share Python generation, logo handling, LEGO layouts and build exports with the CLI.
+- Default WebP to quality 95 in both interfaces. Use `--lossless` or the Lossless WebP
+  checkbox to preserve exact colors.
+- Generate Bubbles and Mondrian LEGO QR mosaics with PNG, WebP, or SVG
   previews, LDraw models, and parts lists with BrickLink color IDs.
 - Choose the smallest available baseplate that fits and the strongest error
   correction it supports using an offline catalog of real LEGO parts and colors.
@@ -13,6 +17,7 @@
 
 ### Fixes and Maintenance
 
+- Annotate the browser worker's logo and PNG inputs for the Python typing check.
 - Group the LEGO helpers in `response_code_lib/` and keep the CLI at the
   repository root. Resolve the parts catalog from the package location.
 - Synchronized shared style guides, tests, and repository support files from the starter template.
@@ -27,6 +32,8 @@
 
 ### Developer Tests and Notes
 
+- Check browser LEGO downloads and invalid input with Playwright. Map the `zxingcpp`
+  import to its declared `zxing-cpp` distribution in the dependency check.
 - Add checks for QR module coverage, CLI decoding with ZXing, model and parts
   list agreement, and protection against partial output on rejected requests.
 - Verify that Apple Vision and ZXing decode the full-size angled LDraw renders.

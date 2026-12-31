@@ -44,4 +44,18 @@ cp src/index.html dist/index.html
 cp src/style.css dist/style.css
 touch dist/.nojekyll
 
+./node_modules/.bin/esbuild src/worker.ts --bundle --format=esm --target=es2020 \
+	--platform=browser --minify --outfile=dist/worker.js
+cp -R src/fonts src/styles dist/
+cp node_modules/pyodide/{pyodide.mjs,pyodide.asm.mjs,pyodide.asm.wasm,pyodide-lock.json,python_stdlib.zip} dist/
+
+# Ship the two wheels locally so QR generation needs no external requests.
+read -r version pillow digest < <(node -e '
+const {packages} = require("./node_modules/pyodide/pyodide-lock.json");
+console.log(require("pyodide/package.json").version,packages.pillow.file_name,packages.pillow.sha256)')
+curl -fsSL --retry 2 "https://cdn.jsdelivr.net/pyodide/v$version/full/$pillow" -o "dist/$pillow"
+echo "$digest  dist/$pillow" | shasum -a 256 -c -
+curl -fsSL --retry 2 https://pypi.org/packages/py3/s/segno/segno-1.6.6-py3-none-any.whl -o dist/segno.whl
+echo '28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7  dist/segno.whl' | shasum -a 256 -c -
+zip -q dist/generator.zip response_code_lib/*.py data/lego_catalog.json src/browser.py
 echo "Built dist/ (GitHub Pages-ready)."

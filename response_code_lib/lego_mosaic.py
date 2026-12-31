@@ -100,7 +100,7 @@ def color_brightness(color: str) -> int:
 #============================================
 def make_layout(
 		payload: str, style: str, foreground: str | None, background: str | None,
-) -> list[Piece]:
+) -> tuple[segno.QRCode, list[Piece]]:
 	"""Build the baseplate and positioned parts for a LEGO QR style."""
 	if not payload:
 		raise ValueError('the QR payload must not be empty')
@@ -145,4 +145,4 @@ def make_layout(
 	pieces.extend(pack(data_dark, dark_colors, data_parts))
 	if not bubbles:
 		pieces.extend(pack(light, light_colors, RECTANGULAR_TILES))
-	return pieces
+	return qr, pieces

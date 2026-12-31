@@ -24,7 +24,8 @@ source source_me.sh && python3 qr_generate.py -u 'https://example.org/show' \
 - `-u` or `--url` accepts a URL or any nonempty UTF-8 text. Quote the value to
   preserve whitespace and shell punctuation.
 - `-o` or `--output` requires a filename ending in `.png`, `.webp`, or `.svg`.
-  WebP is lossless. Choose a new name when the destination already exists.
+  WebP defaults to quality 95. Add `--lossless` for exact WebP colors.
+  Choose a new name when the destination already exists.
 - `--foreground` changes the solid module color. `--gradient START END` sets
   two colors from upper left to lower right. Use either with `--background`
   and quote hex colors as `'#RRGGBB'`. Use dark module colors on a light
@@ -93,6 +94,25 @@ baseplate first, followed by a 48-stud baseplate. It tries error correction
 levels H, Q, M, and L in that order for each size. It encodes non-ASCII text
 with UTF-8 ECI and omits ECI for ASCII. Use a standard style for a center logo
 or gradient.
+
+## Browser designer
+
+The optional TypeScript page runs the same Python generator locally in a Web Worker.
+The first load fetches the Python runtime. Your text and logo stay in the browser.
+Select a style, edit the colors, and download the preview as PNG, SVG, or WebP.
+For a LEGO design, download the LDraw model and parts CSV beside the image.
+Open **Use the Python CLI** to copy the equivalent Bash command.
+
+To preview the page locally with Node.js installed, run the following from the repo root.
+
+```bash
+npm ci
+./devel/run_web_server.sh
+```
+
+The Pages build downloads Segno and the Pillow wheel for Pyodide. The production files
+are in `dist/`. Run `./devel/check_codebase.sh` and `./devel/run_playwright_tests.sh --build`
+for local verification. See [GitHub Pages style](GITHUB_PAGES_STYLE.md) for activation.
 
 ## Check the CLI
 
