@@ -10,9 +10,10 @@ import response_code_lib.lego_mosaic as lego_mosaic
 import response_code_lib.lego_catalog as lego_catalog
 
 
-LDRAW_PARTS = {'4032': '4032a', '4073': '6141'}
+LDRAW_PARTS = {'4032': '4032a'}
 
 PARTS = {
+	'79393': ('Tile Round Corner 3 x 3 Macaroni', 3, 3),
 	'67095': ('Tile Round 3 x 3', 3, 3),
 	'27925': ('Tile Round Corner 2 x 2 Macaroni', 2, 2),
 	'25269': ('Tile 1 x 1 Quarter Round', 1, 1),
@@ -32,8 +33,6 @@ PARTS = {
 	'4032': ('Plate 2 x 2 Round with Axlehole', 2, 2),
 	'35480': ('Plate 1 x 2 with Round Ends', 2, 1),
 	'98138': ('Tile 1 x 1 Round with Groove', 1, 1),
-	'4073': ('Plate 1 x 1 Round', 1, 1),
-	'85861': ('Plate 1 x 1 Round with Open Stud', 1, 1),
 }
 
 
@@ -55,11 +54,12 @@ def render_ldraw(pieces: list[lego_mosaic.Piece], filename: str) -> bytes:
 		size = board.width
 		x = -size * 10 + 10 + piece.x * 20 + (piece.width - 1) * 10
 		z = size * 10 - 10 - piece.y * 20 - (piece.height - 1) * 10
-		if piece.part == '27925':
-			# The part origin is the stud nearest the inside of the bend.
-			x += (10, -10, -10, 10)[piece.turns]
-			z += (-10, -10, 10, 10)[piece.turns]
-		if piece.part in ('25269', '27925'):
+		if piece.part in ('27925', '79393'):
+			# 27925 uses the inner stud. 79393 uses the center of the arc.
+			offset = 30 if piece.part == '79393' else 10
+			x += (offset, -offset, -offset, offset)[piece.turns]
+			z += (-offset, -offset, offset, offset)[piece.turns]
+		if piece.part in ('25269', '27925', '79393'):
 			# The unrotated LDraw part curves toward the lower right in the board view.
 			matrix = ('-1 0 0 0 1 0 0 0 -1', '0 0 -1 0 1 0 1 0 0',
 				'1 0 0 0 1 0 0 0 1', '0 0 1 0 1 0 -1 0 0')[piece.turns]

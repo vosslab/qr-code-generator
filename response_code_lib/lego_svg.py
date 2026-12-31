@@ -36,7 +36,7 @@ SVG_DEFS = """<defs>
 	</mask>
 </defs>"""
 
-ROUND_PARTS = {'67095', '14769', '15535', '4032', '35480', '98138', '4073', '85861'}
+ROUND_PARTS = {'67095', '14769', '15535', '4032', '35480', '98138'}
 
 
 #============================================
@@ -71,7 +71,14 @@ def render_piece(piece: lego_mosaic.Piece, bubbles: bool) -> str:
 	elif part == '4032':
 		svg += '<g mask="url(#axle-hole)">'
 
-	if part == '27925':
+	if part == '79393':
+		svg += (
+			f'<g transform="rotate({90 * piece.turns} 1.5 1.5)">'
+			'<path d="M.02 2.98 A2.96 2.96 0 0 1 2.98 .02 V.98 A2 2 0 0 0 .98 2.98Z"/>'
+			'<path d="M.07 2.93 A2.86 2.86 0 0 1 2.93 .07 V.93 A2 2 0 0 0 .93 2.93Z" '
+			'fill="url(#plastic)" stroke="#fff" stroke-opacity=".16" stroke-width=".03"/></g>'
+		)
+	elif part == '27925':
 		svg += (
 			f'<g transform="rotate({90 * piece.turns} 1 1)">'
 			'<path d="M.02 1.98 A1.96 1.96 0 0 1 1.98 .02 V.98 A1 1 0 0 0 .98 1.98Z"/>'
@@ -87,8 +94,8 @@ def render_piece(piece: lego_mosaic.Piece, bubbles: bool) -> str:
 		)
 	else:
 		svg += bevel(piece.width, piece.height, part in ROUND_PARTS, bubbles)
-	if part in {'4032', '35480', '4073', '85861'}:
-		stud = 'open-stud' if part in {'35480', '85861'} else 'stud'
+	if part in {'4032', '35480'}:
+		stud = 'open-stud' if part == '35480' else 'stud'
 		for y in range(piece.height):
 			for x in range(piece.width):
 				svg += f'<use href="#{stud}" x="{x}" y="{y}"/>'

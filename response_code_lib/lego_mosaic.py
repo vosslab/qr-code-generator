@@ -1,6 +1,7 @@
 """Pack QR modules into real, non-overlapping LEGO parts."""
 
 import dataclasses
+import math
 
 import segno
 import segno.consts
@@ -87,7 +88,7 @@ def pack(
 #============================================
 def finder_corners(cells: set[tuple[int, int]], start: int, side: int, color: str) -> list[Piece]:
 	"""Round both the seven-stud frame and three-stud center of each finder."""
-	part = '25269' if color in lego_catalog.AVAILABLE['25269'] else '4073'
+	part = next(tile for tile in ('25269', '98138', '3070b') if color in lego_catalog.AVAILABLE[tile])
 	last = start + side - 7
 	pieces = []
 	for x, y in ((start, start), (last, start), (start, last)):
@@ -110,38 +111,131 @@ def finder_corners(cells: set[tuple[int, int]], start: int, side: int, color: st
 
 
 #============================================
-def bubble_pattern(payload: str, qr: segno.QRCode) -> tuple[segno.QRCode, set[tuple[int, int]]]:
-	"""Choose the QR mask that leaves the fewest single dots after packing."""
+def data_words(qr: segno.QRCode) -> dict[tuple[int, int], int]:
+	"""Map data cells to eight-bit codewords in QR zigzag order."""
+	side = len(qr.matrix)
+	roles = list(qr.matrix_iter(border=0, verbose=True))
+	words = {}
+	for stripe, right in enumerate(range(side - 1, 0, -2)):
+		if right <= 6:
+			right -= 1
+		rows = range(side) if stripe % 2 else reversed(range(side))
+		for y in rows:
+			for x in (right, right - 1):
+				# Segno includes the cell left of the upper-right format strip in that strip.
+				if roles[y][x] in (segno.consts.TYPE_DATA_DARK, segno.consts.TYPE_DATA_LIGHT) or (y, x) == (8, side - 9):
+					words[y, x] = len(words) // 8
+	return words
+
+
+#============================================
+def merge_diagonals(
+		dots: set[tuple[int, int]], free: set[tuple[int, int]], color: str, start: int,
+) -> list[Piece]:
+	"""Cover a diagonal pair with one arc when its other two studs are clear."""
+	pieces = []
+	if color not in lego_catalog.AVAILABLE['27925']:
+		return pieces
+	for y, x in sorted(free):
+		block = {(y, x), (y + 1, x), (y, x + 1), (y + 1, x + 1)}
+		if not block <= free:
+			continue
+		pair = block & dots
+		if pair == {(y + 1, x), (y, x + 1)}:
+			turn = 0
+		elif pair == {(y, x), (y + 1, x + 1)}:
+			turn = 1
+		else:
+			continue
+		pieces.append(Piece('27925', color, start + x, start + y, 2, 2, turn))
+		free.difference_update(block)
+		dots.difference_update(pair)
+	return pieces
+
+
+#============================================
+def bubble_pattern(
+		payload: str, qr: segno.QRCode, color: str, start: int,
+) -> tuple[segno.QRCode, list[Piece], set[tuple[int, int]]]:
+	"""Match circular outlines before packing smaller bubbles into the remaining data."""
+	words = data_words(qr)
+	side = len(qr.matrix)
+	# Version 3-H interleaves two equal blocks. Version 7-H can correct 13 words in any one block.
+	groups = 2 if qr.version == 3 else 1
+	limit = 9 if qr.error == 'H' else 0
 	best = None
 	for mask in range(8):
 		candidate = segno.make_qr(payload, version=qr.version, error=qr.error, mask=mask,
 			encoding='utf-8', eci=not payload.isascii(), boost_error=False)
-		roles = list(candidate.matrix_iter(border=0, verbose=True))
-		dots = {(y, x) for y, row in enumerate(roles) for x, role in enumerate(row)
-			if role == segno.consts.TYPE_DATA_DARK}
-		added = set()
-		# At H, let a circle join three neighboring dots. Never paint functional cells.
-		for required in (4, 3):
-			if required == 3 and qr.error != 'H':
-				break
-			for y, x in sorted(dots):
-				if required == 3 and len(added) >= 10:
-					break
-				block = {(y, x), (y + 1, x), (y, x + 1), (y + 1, x + 1)}
-				missing = block - dots
-				if len(missing) != 4 - required:
+		original = {(y, x) for y, x in words if candidate.matrix[y][x]}
+		dots = original.copy()
+		used = set()
+		changed = set()
+		rings = []
+		inserts = []
+		for size, part in ((6, '79393'), (4, '27925')):
+			if color not in lego_catalog.AVAILABLE[part]:
+				continue
+			radius = size // 2
+			outline = {(j, i) for j in range(size) for i in range(size)
+				if radius - 1 <= math.hypot(i + .5 - radius, j + .5 - radius) < radius}
+			# Full round tiles clear the inner curve only on the central four studs of a 6 x 6 ring.
+			inner = ((2, 2), (2, 3), (3, 2), (3, 3)) if size == 6 and color in lego_catalog.AVAILABLE['98138'] else ()
+			# Two positions in each quadrant touch the inner rim. Keep most of the hole open.
+			edge = ()
+			if size == 6 and color in lego_catalog.AVAILABLE['25269']:
+				edge = ((1, 2), (2, 1), (1, 3), (2, 4), (3, 4), (4, 3), (3, 1), (4, 2))
+			matches = []
+			for y in range(side - size + 1):
+				for x in range(side - size + 1):
+					box = {(y + j, x + i) for j in range(size) for i in range(size)}
+					if not box <= words.keys() or box & used:
+						continue
+					errors = (box & dots) ^ {(y + j, x + i) for j, i in outline}
+					center = {(y + j, x + i) for j, i in inner} & dots
+					quarters = [(i // 2, y + dy, x + dx) for i, (dy, dx) in enumerate(edge)
+						if (y + dy, x + dx) in dots][:3]
+					errors.difference_update((row, col) for _, row, col in quarters)
+					errors.difference_update(center)
+					if len(errors) <= (10 if size == 6 else 4):
+						cost = {words[cell] for cell in errors}
+						matches.append((len(cost), len(errors), y, x, cost, box, center, quarters))
+			for _, _, y, x, cost, box, center, quarters in sorted(matches):
+				if box & used or any(sum(w % groups == g for w in changed | cost) > limit for g in range(groups)):
 					continue
-				if missing:
-					j, i = next(iter(missing))
-					if j >= len(roles) or i >= len(roles) or (j, i) in added:
-						continue
-					if roles[j][i] != segno.consts.TYPE_DATA_LIGHT:
-						continue
-					added.add((j, i))
+				changed.update(cost)
+				used.update(box)
+				dots.difference_update(box)
+				for turn, row, col in quarters:
+					inserts.append(Piece('25269', color, start + col, start + row, 1, 1, turn))
+				for row, col in sorted(center):
+					inserts.append(Piece('98138', color, start + col, start + row, 1, 1))
+				for turn, (dx, dy) in enumerate(((0, 0), (radius, 0), (radius, radius), (0, radius))):
+					rings.append(Piece(part, color, start + x + dx, start + y + dy, radius, radius, turn))
+
+		remaining = set()
+		for required in (4, 3, 2):
+			for y, x in sorted(dots):
+				block = {(y, x), (y + 1, x), (y, x + 1), (y + 1, x + 1)}
+				if not block <= words.keys() or block & used or len(block & dots) != required:
+					continue
+				cost = {words[cell] for cell in block - dots}
+				if required == 2 and not cost <= changed:
+					continue
+				if any(sum(w % groups == g for w in changed | cost) > limit for g in range(groups)):
+					continue
+				changed.update(cost)
+				used.update(block)
+				remaining.update(block)
 				dots.difference_update(block)
-		if best is None or len(dots) < best[0]:
-			best = len(dots), candidate, added
-	return best[1], best[2]
+		rings.extend(merge_diagonals(dots, words.keys() - used, color, start))
+		# Omit isolated dots only in codewords already changed by a bubble.
+		singles = {cell for cell in dots if words[cell] not in changed}
+		remaining.update(singles)
+		score = (-sum(p.width == 3 for p in rings), len(singles) + len(inserts), len(changed))
+		if best is None or score < best[0]:
+			best = score, candidate, rings + inserts, original ^ remaining
+	return best[1], best[2], best[3]
 
 
 #============================================
@@ -169,35 +263,39 @@ def make_layout(
 		raise ValueError('LEGO foreground and background colors must differ')
 
 	qr, board = choose_symbol(payload, background, fill)
-	extra = set()
-	if bubbles and fill:
-		qr, extra = bubble_pattern(payload, qr)
 	start = (board.width - len(qr.matrix)) // 2
+	pieces = [board]
+	flipped = set()
+	if bubbles and fill:
+		qr, rings, flipped = bubble_pattern(payload, qr, dark_colors[0], start)
+		pieces.extend(rings)
 	data_dark = set()
 	functional_dark = set()
 	light = set()
 	roles = qr.matrix_iter(border=0, verbose=True)
 	for y, (row, role_row) in enumerate(zip(qr.matrix, roles), start=start):
 		for x, (bit, role) in enumerate(zip(row, role_row), start=start):
-			if (y - start, x - start) in extra:
-				data_dark.add((y, x))
-			elif not bit:
+			if (y - start, x - start) in flipped:
+				bit = not bit
+			if not bit:
 				light.add((y, x))
 			elif role == segno.consts.TYPE_DATA_DARK or (bubbles and role != segno.consts.TYPE_FINDER_PATTERN_DARK):
 				data_dark.add((y, x))
 			else:
 				functional_dark.add((y, x))
 
-	pieces = [board]
 	if bubbles:
 		pieces.extend(finder_corners(functional_dark, start, len(qr.matrix), dark_colors[0]))
-	pieces.extend(pack(functional_dark, dark_colors[:1], RECTANGULAR_TILES))
+	frame_parts = RECTANGULAR_TILES
+	if bubbles and dark_colors[0] not in lego_catalog.AVAILABLE['3070b']:
+		frame_parts += ((('98138',), 1, 1),)
+	pieces.extend(pack(functional_dark, dark_colors[:1], frame_parts))
 	data_parts = RECTANGULAR_TILES
 	if bubbles:
-		# Prefer hollow rings and closed dots when the selected color supports them.
+		# Prefer hollow rings and round tiles when the selected color supports them.
 		color = dark_colors[0]
 		large = ('15535',) if color in lego_catalog.AVAILABLE['15535'] else ('14769', '4032')
-		small = ('4073',) if color in lego_catalog.AVAILABLE['4073'] else ('98138', '85861')
+		small = ('98138',) if color in lego_catalog.AVAILABLE['98138'] else ('3070b',)
 		data_parts = ((large, 2, 2), (small, 1, 1))
 	pieces.extend(pack(data_dark, dark_colors, data_parts))
 	if not bubbles:

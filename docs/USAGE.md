@@ -66,15 +66,24 @@ pixels per stud.
 
 ### Bubbles
 
-`lego-bubbles` uses circular pieces outside the three rounded finder patterns.
-The example uses 12 macaroni tiles (27925) for the corners and 33 hollow rings
-(15535) among the dots. It totals 268 pieces including the Bright Green baseplate.
-Where available, one round 3 x 3 tile (67095) forms each finder center. Lime uses
-quarter-round corners and flat tiles instead.
+`lego-bubbles` favors circular pieces outside the three rounded finder patterns.
+The 241-piece NILTC example has four 6 x 6 rings made from 16 tiles (79393)
+and 22 small rings (15535). It uses 20 macaroni tiles (27925) to cover pairs
+of diagonal dots and 12 more for the finder corners.
 
-Filled Bubbles favors patterns with fewer single dots. At correction H it can
-cover up to ten extra data cells to merge dots into rings. Check the scan before
-building.
+The 4 x 4 rings stay empty. Inside 6 x 6 rings, round tiles (98138) can sit
+on the four central studs. Up to three quarter tiles (25269) can follow the
+inner curve. All 1 x 1 pieces are tiles. Single dots use round tile 98138
+or square tile 3070b when the round tile is unavailable.
+
+Where available, one round 3 x 3 tile (67095) forms each finder center. Lime uses
+quarter-round corners and flat tiles instead. Use `--background Green` for classic Green.
+
+Filled Bubbles searches the eight QR masks for ring outlines, favoring more
+6 x 6 rings and fewer single dots. Ring sizes depend on the payload and part colors.
+At correction H the design can add or omit dots within a limited number of QR
+codewords. This leaves less tolerance for glare and viewing angles. Test the
+preview with your phone before building.
 
 ![Angled LDraw render of Lime Bubbles pieces on a Bright Green baseplate](screenshots/lego_bubbles.webp)
 

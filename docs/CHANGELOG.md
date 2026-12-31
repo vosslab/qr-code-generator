@@ -4,6 +4,14 @@
 
 ### Additions and New Features
 
+- Merge diagonal dot pairs into macaroni tiles and fit quarter-round tiles
+  against the inner edges of 6 x 6 rings to allow more large bubbles.
+- Use tiles for every 1 x 1 piece. Allow 98138 round tiles inside 6 x 6 rings
+  and keep the interiors of 4 x 4 rings empty.
+- Match hollow 6 x 6 and 4 x 4 rings in filled LEGO Bubbles layouts on the CLI
+  and Pages. Count each curved tile in LDraw and the parts list. At correction H,
+  track changes by QR codeword so nearby dots can merge into larger bubbles.
+
 - Fill LEGO baseplates by default. Uncheck Fill baseplate or use `--no-fill-baseplate`
   to keep the whole quiet zone on the board.
 - Use macaroni corners, round 3 x 3 centers in supported colors and hollow rings

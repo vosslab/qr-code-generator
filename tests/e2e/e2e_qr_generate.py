@@ -114,7 +114,7 @@ def verify_lego_parts(output: pathlib.Path, board: str, colors: set[str]) -> Non
 	assert placements and placements[0][-1] == f'{board}.dat', f'{model.name}: wrong baseplate'
 	assert placements[0][3] == '0', f'{model.name}: baseplate must sit at y=0'
 	assert all(piece[3] == '-8' for piece in placements[1:]), f'{model.name}: pieces intersect board'
-	ldraw_to_bricklink_part = {'4032a': '4032', '6141': '4073'}
+	ldraw_to_bricklink_part = {'4032a': '4032'}
 	ldraw_to_bricklink_color = {
 		'0': ('Black', '11'), '1': ('Blue', '7'), '4': ('Red', '5'),
 		'10': ('Bright Green', '36'), '14': ('Yellow', '3'), '15': ('White', '1'),

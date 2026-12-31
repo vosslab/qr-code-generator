@@ -3,8 +3,8 @@
 Catalog source: Rebrickable colors.csv.gz and elements.csv.gz, ranked by
 num_parts; the first 32 opaque colors are retained. RGB values and element
 availability come from those files. LDraw and BrickLink color IDs come from
-Studio's StudioColorDefinition.txt. Availability maps BrickLink 4073 to
-Rebrickable 6141 and BrickLink 4032 to Rebrickable 4032a.
+Studio's StudioColorDefinition.txt. Availability maps BrickLink 4032
+to Rebrickable 4032a.
 """
 
 import json
