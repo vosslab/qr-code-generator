@@ -2,10 +2,12 @@
 
 # Standard Library
 import io
+import csv
 import sys
 import pathlib
 import tempfile
 import subprocess
+import collections
 import xml.etree.ElementTree
 
 # PIP3 modules
@@ -104,6 +106,93 @@ def check_exports(directory: pathlib.Path) -> None:
 
 
 #============================================
+def verify_lego_parts(output: pathlib.Path, board: str, colors: set[str]) -> None:
+	"""Ensure the shopping list counts each instance from the digital model."""
+	model = output.with_suffix('.ldr')
+	placements = [line.split() for line in model.read_text().splitlines() if line.startswith('1 ')]
+	assert placements and placements[0][-1] == f'{board}.dat', f'{model.name}: wrong baseplate'
+	assert placements[0][3] == '0', f'{model.name}: baseplate must sit at y=0'
+	assert all(piece[3] == '-8' for piece in placements[1:]), f'{model.name}: pieces intersect board'
+	ldraw_to_bricklink_part = {'4032a': '4032', '6141': '4073'}
+	ldraw_to_bricklink_color = {
+		'0': ('Black', '11'), '1': ('Blue', '7'), '4': ('Red', '5'),
+		'10': ('Bright Green', '36'), '14': ('Yellow', '3'), '15': ('White', '1'),
+		'27': ('Lime', '34'),
+	}
+	placed = collections.Counter()
+	for piece in placements:
+		part = piece[-1].removesuffix('.dat')
+		part = ldraw_to_bricklink_part.get(part, part)
+		placed[(part, *ldraw_to_bricklink_color[piece[1]])] += 1
+	with output.with_suffix('.csv').open(newline='', encoding='utf-8') as handle:
+		parts = list(csv.DictReader(handle))
+	board_rows = [part for part in parts if part['Part Number'] == board]
+	assert len(board_rows) == 1 and board_rows[0]['Quantity'] == '1', (
+		f'{model.name}: parts list does not count one baseplate')
+	assert {part['Color'] for part in parts} == colors, f'{model.name}: wrong parts list colors'
+	listed = {
+		(part['Part Number'], part['Color'], part['BrickLink Color ID']): int(part['Quantity'])
+		for part in parts
+	}
+	assert len(listed) == len(parts), f'{model.name}: duplicate parts list entries'
+	assert listed == dict(placed), f'{model.name}: part/color quantities differ from LDraw placements'
+
+
+#============================================
+def check_lego_exports(directory: pathlib.Path) -> None:
+	"""Decode both mosaics and confirm the exported model and parts list agree."""
+	payload = 'https://niltc.org'
+	for style, colors in (
+		('lego-bubbles', {'Lime', 'Bright Green'}),
+		('lego-mondrian', {'Blue', 'Red', 'Yellow', 'White'}),
+	):
+		for extension in ('png', 'webp', 'svg'):
+			output = directory / f'{style}-{extension}.{extension}'
+			result = run_cli(payload, output, '--style', style)
+			assert result.returncode == 0, f'{output.name}: {result.stderr}'
+			verify_payload(output, payload)
+			verify_lego_parts(output, '3811', colors)
+	long_url = 'https://example.org/course/tutorials/sample-peer-review-worksheet/edit?usp=sharing&week=14'
+	output = directory / 'lego-large.svg'
+	result = run_cli(long_url, output, '--style', 'lego-mondrian', '--foreground', 'black',
+		'--background', 'WHITE')
+	assert result.returncode == 0, result.stderr
+	verify_payload(output, long_url)
+	verify_lego_parts(output, '4186', {'Black', 'White'})
+
+	short_url = 'https://example.com'
+	output = directory / 'lego-large-default.svg'
+	result = run_cli(short_url, output, '--style', 'lego-mondrian')
+	assert result.returncode == 0, result.stderr
+	verify_payload(output, short_url)
+	verify_lego_parts(output, '4186', {'Blue', 'Red', 'Yellow', 'White'})
+
+
+#============================================
+def check_lego_rejections(directory: pathlib.Path) -> None:
+	"""Check that rejected mosaic commands leave destinations intact."""
+	output = directory / 'lego-existing.png'
+	parts = output.with_suffix('.csv')
+	parts.write_bytes(b'keep existing contents')
+	result = run_cli('https://niltc.org', output, '--style', 'lego-bubbles')
+	assert result.returncode == 2, f'CLI did not reject existing parts list: {result.stderr}'
+	assert parts.name in result.stderr, 'Existing parts list error does not name the file'
+	assert parts.read_bytes() == b'keep existing contents', 'Existing parts list was changed'
+	assert not output.exists() and not output.with_suffix('.ldr').exists(), (
+		'CLI created new outputs beside the existing parts list')
+
+	for name, payload, options, error_word in (
+		('oversized', 'https://example.org/' + 'a' * 1000, (), 'baseplate'),
+		('gradient', 'https://niltc.org', ('--gradient', '#101010', '#202020'), '--gradient'),
+	):
+		output = directory / f'lego-{name}.png'
+		result = run_cli(payload, output, '--style', 'lego-mondrian', *options)
+		assert result.returncode == 2, f'{output.name}: expected CLI error, got {result.returncode}'
+		assert error_word in result.stderr.lower(), f'{output.name}: unclear error {result.stderr!r}'
+		assert not list(directory.glob(f'{output.stem}.*')), f'{output.name}: CLI left a partial mosaic'
+
+
+#============================================
 def check_rejections(directory: pathlib.Path) -> None:
 	"""Exercise errors that protect an output or catch a broken invocation."""
 	payload = 'https://example.org/show'
@@ -130,6 +219,8 @@ def main() -> None:
 	with tempfile.TemporaryDirectory(prefix='qr_smoke_') as temporary:
 		directory = pathlib.Path(temporary)
 		check_exports(directory)
+		check_lego_exports(directory)
+		check_lego_rejections(directory)
 		check_rejections(directory)
 	print('QR CLI smoke checks passed')
 

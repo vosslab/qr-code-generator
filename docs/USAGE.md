@@ -40,8 +40,59 @@ source source_me.sh && python3 qr_generate.py -u 'https://example.org/show' \
   in the center, the generator picks the smallest larger symbol that gives
   the logo room and keeps the alignment pattern clear.
 - `--box-size` sets pixels per module for PNG and WebP. The default is 16.
-  Use SVG for images larger than 8192 pixels per side. Each format uses a
+  Use SVG for images larger than 8192 pixels per side. Standard styles use a
   four-module quiet zone and error correction level H.
+
+## LEGO baseplate layouts
+
+Generate a Lime-on-Bright-Green Bubbles mosaic and a four-color Mondrian mosaic
+for the NILTC website.
+
+```bash
+mkdir -p output
+source source_me.sh && python3 qr_generate.py \
+  -u https://niltc.org --style lego-bubbles -o output/niltc-bubbles.svg
+source source_me.sh && python3 qr_generate.py \
+  -u https://niltc.org --style lego-mondrian -o output/niltc-mondrian.svg
+```
+
+Each command writes the requested image and matching LDraw (`.ldr`) and parts
+list (`.csv`) files with the same stem. The parts list includes the baseplate,
+part numbers, descriptions, color names, quantities, and BrickLink color IDs.
+Use an unused stem to protect existing files. Choose `.png` or `.webp` instead
+of `.svg` for a raster preview. For LEGO raster previews, `--box-size` sets
+pixels per stud.
+
+### Bubbles
+
+`lego-bubbles` uses rounded data pieces and flat finder patterns. The example
+has 113 pieces including the 32-stud Bright Green baseplate.
+
+![Angled LDraw render of Lime Bubbles pieces on a Bright Green baseplate](screenshots/lego_bubbles.webp)
+
+### Mondrian
+
+`lego-mondrian` uses Blue, Red, Yellow, and White tiles on a White baseplate.
+The example has 161 pieces including the 32-stud baseplate. Set `--foreground`
+to select a single foreground color and use the baseplate color for the other
+tiles.
+
+![Angled LDraw render of a Mondrian mosaic in Blue, Red, Yellow, and White](screenshots/lego_mondrian.webp)
+
+### Choose colors and size
+
+For both LEGO styles, `--foreground` and `--background` accept case-insensitive
+Rebrickable color names. Choose a background with an available baseplate and
+colors with enough matching pieces to fill the design. Choose colors with a
+clear difference in brightness and test the finished mosaic with your phone
+camera in its display lighting. See the bundled color and part availability
+data. [data/lego_catalog.json](../data/lego_catalog.json)
+
+Layouts use a four-module quiet zone. The generator tries an available 32-stud
+baseplate first, followed by a 48-stud baseplate. It tries error correction
+levels H, Q, M, and L in that order for each size. It encodes non-ASCII text
+with UTF-8 ECI and omits ECI for ASCII. Use a standard style for a center logo
+or gradient.
 
 ## Check the CLI
 

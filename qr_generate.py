@@ -16,11 +16,18 @@ import PIL.ImageOps
 import resvg_py
 import segno.consts
 
+# Local modules
+import response_code_lib.lego_svg as lego_svg
+import response_code_lib.lego_ldraw as lego_ldraw
+import response_code_lib.lego_mosaic as lego_mosaic
+import response_code_lib.lego_catalog as lego_catalog
+
 
 QUIET_ZONE = 4
 DEFAULT_BOX_SIZE = 16
 MAX_RASTER_SIDE = 8192
-STYLES = ('square', 'rounded', 'circle', 'gapped-square', 'gapped-circle', 'spaced-square')
+LEGO_STYLES = ('lego-mondrian', 'lego-bubbles')
+STYLES = ('square', 'rounded', 'circle', 'gapped-square', 'gapped-circle', 'spaced-square') + LEGO_STYLES
 DATA_ROLES = (segno.consts.TYPE_DATA_LIGHT, segno.consts.TYPE_DATA_DARK)
 
 
@@ -39,23 +46,36 @@ def background_color(value: str) -> str:
 
 
 #============================================
+def lego_color(value: str | None) -> str | None:
+	"""Return the canonical LEGO color name when the user supplies one."""
+	if value is None:
+		return None
+	for name in lego_catalog.COLORS:
+		if name.casefold() == value.casefold():
+			return name
+	choices = ', '.join(lego_catalog.COLORS)
+	raise argparse.ArgumentTypeError(f'unknown LEGO color {value!r}. Choose from {choices}')
+
+
+#============================================
 def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 	"""Parse the command line and check the output suffix and raster scale."""
-	parser = argparse.ArgumentParser(description=__doc__)
+	parser = argparse.ArgumentParser(description=__doc__,
+		epilog='LEGO styles also write LDraw (.ldr) and parts list (.csv) files beside the image.')
 	parser.add_argument('-u', '--url', dest='url', required=True, help='URL or text to encode')
 	parser.add_argument('-o', '--output', dest='output', type=pathlib.Path, required=True,
 		help='destination ending in .png, .webp, or .svg')
 	parser.add_argument('-l', '--logo', dest='logo', type=pathlib.Path,
 		help='single-frame local PNG, JPEG, or WebP to place in the center')
 	parser.add_argument('-s', '--style', dest='style', choices=STYLES, default='square',
-		help='shape for data modules (default: square)')
+		help='shape for data modules or LEGO mosaic style (default: square)')
 	parser.add_argument('-x', '--box-size', dest='box_size', type=int, default=DEFAULT_BOX_SIZE,
-		help='raster pixels per module (default: %(default)s)')
-	parser.add_argument('-B', '--background', dest='background', type=background_color, default='#ffffff',
-		help='background as #RRGGBB or transparent (default: white)')
+		help='raster pixels per module or LEGO stud (default: %(default)s)')
+	parser.add_argument('-B', '--background', dest='background',
+		help='background as #RRGGBB or transparent (default: white), or a named LEGO color for LEGO styles')
 	foreground = parser.add_mutually_exclusive_group()
-	foreground.add_argument('-f', '--foreground', dest='foreground', type=hex_color, default='#000000',
-		help='solid module color as #RRGGBB (default: black)')
+	foreground.add_argument('-f', '--foreground', dest='foreground',
+		help='module color as #RRGGBB (default: black), or a named LEGO color for LEGO styles')
 	foreground.add_argument('-g', '--gradient', dest='gradient', type=hex_color, nargs=2,
 		metavar=('START', 'END'), help='diagonal gradient using two #RRGGBB colors')
 	args = parser.parse_args()
@@ -65,6 +85,19 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 		parser.error('the output filename must end in .png, .webp, or .svg')
 	if args.box_size < 1:
 		parser.error('--box-size must be a positive integer')
+	lego = args.style in LEGO_STYLES
+	if lego and (args.logo is not None or args.gradient is not None):
+		parser.error('LEGO styles do not support --logo or --gradient')
+	try:
+		args.foreground = lego_color(args.foreground) if lego else hex_color(
+			'#000000' if args.foreground is None else args.foreground)
+	except argparse.ArgumentTypeError as error:
+		parser.error(f'argument -f/--foreground: {error}')
+	try:
+		args.background = lego_color(args.background) if lego else background_color(
+			'#ffffff' if args.background is None else args.background)
+	except argparse.ArgumentTypeError as error:
+		parser.error(f'argument -B/--background: {error}')
 	return parser, args
 
 
@@ -202,14 +235,17 @@ def render_output(svg: bytes, suffix: str, pixels: int) -> bytes:
 
 
 #============================================
-def write_new_file(path: pathlib.Path, payload: bytes) -> None:
-	"""Write the finished design without replacing a destination."""
-	destination = path.open('xb')
+def write_new_files(outputs: dict[pathlib.Path, bytes]) -> None:
+	"""Write the finished design and roll back this run's files on failure."""
+	created = []
 	try:
-		with destination:
-			destination.write(payload)
-	except OSError:
-		path.unlink(missing_ok=True)
+		for path, payload in outputs.items():
+			with path.open('xb') as destination:
+				created.append(path)
+				destination.write(payload)
+	except BaseException:
+		for path in created:
+			path.unlink(missing_ok=True)
 		raise
 
 
@@ -218,10 +254,21 @@ def main() -> None:
 	"""Generate one QR code from the supplied command-line options."""
 	parser, args = parse_args()
 	try:
-		qr = make_symbol(args.url, args.logo is not None)
-		svg, size = render_svg(qr, args.style, args.foreground, args.background, args.gradient, args.logo)
-		payload = render_output(svg, args.output.suffix.lower(), size * args.box_size)
-		write_new_file(args.output, payload)
+		suffix = args.output.suffix.lower()
+		if args.style in LEGO_STYLES:
+			pieces = lego_mosaic.make_layout(args.url, args.style, args.foreground, args.background)
+			svg = lego_svg.render_svg(pieces)
+			ldr_path = args.output.with_suffix('.ldr')
+			outputs = {
+				args.output: render_output(svg, suffix, pieces[0].width * args.box_size),
+				ldr_path: lego_ldraw.render_ldraw(pieces, ldr_path.name),
+				args.output.with_suffix('.csv'): lego_ldraw.render_csv(pieces),
+			}
+		else:
+			qr = make_symbol(args.url, args.logo is not None)
+			svg, size = render_svg(qr, args.style, args.foreground, args.background, args.gradient, args.logo)
+			outputs = {args.output: render_output(svg, suffix, size * args.box_size)}
+		write_new_files(outputs)
 	except segno.DataOverflowError:
 		parser.error('the text is too long for a single QR code at error correction H')
 	except (OSError, ValueError, PIL.Image.DecompressionBombError) as error:

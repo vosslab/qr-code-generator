@@ -1,8 +1,9 @@
 # qr-code-generator
 
 Create QR codes from the command line for signs, handouts, and websites. Turn a link
-or text into a PNG, lossless WebP, or SVG, with custom colors, diagonal gradients,
-and optional center logos.
+or text into a PNG, lossless WebP, or SVG with custom colors, diagonal gradients,
+and optional center logos. Build LEGO QR mosaics with baseplate layouts, editable
+LDraw models, and parts lists.
 
 ## Scan a generated QR code
 
