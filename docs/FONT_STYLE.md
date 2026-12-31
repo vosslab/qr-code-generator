@@ -16,6 +16,15 @@ This applies to websites, apps, slides, figures, and styled or generated documen
 Keep renderer fallbacks available for missing glyphs or font-loading failures. Respect readers'
 accessibility overrides.
 
+## Serve fonts on websites
+
+- Serve WOFF2 for the faces and weights in use. Set `font-display: swap` for readable fallback
+  text during loading. End each font stack with an appropriate generic family.
+- Preload only critical first-view fonts. Match the CSS URL and include `as="font"`,
+  `type="font/woff2"` and `crossorigin` even for same-origin preloads.
+- Use relative text sizes and unitless line heights. Check wrapping and layout shifts with
+  slow and blocked font requests. Keep controls usable with enlarged text and fallback fonts.
+
 ## Load and verify fonts
 
 For reproducible output, bundle or embed the faces your project uses. Include the corresponding

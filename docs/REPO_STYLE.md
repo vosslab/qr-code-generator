@@ -59,7 +59,9 @@ Core principles guide work in this repo. Cite them by name when making judgment 
 - **Finish the obvious.** Continue while the next safe step is defined by the plan, implied by the task, or required to verify the work. Obvious follow-on work is part of the task, not a bonus. Stop only at a real blocker, risky action, or change to the user's requested outcome.
 
 ## Repository structure
-- Prefer small, single-purpose scripts at the repo root.
+- Put developer scripts in `devel/` across all repository types. Run builds, checks,
+  dependency updates, previews and test runners from the repository root using
+  `./devel/` paths. Keep `source_me.sh` at the root for the standard Python commands.
 - Create topic folders only when a collection needs grouping.
 - Avoid deep nesting; keep paths short.
 - Place one native application, library, or helper package in its own named folder at the

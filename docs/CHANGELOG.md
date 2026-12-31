@@ -15,6 +15,8 @@
 
 - Group the LEGO helpers in `response_code_lib/` and keep the CLI at the
   repository root. Resolve the parts catalog from the package location.
+- Synchronized shared style guides, tests, and repository support files from the starter template.
+- Synchronized shared style guides, tests, and repository support files from the starter template.
 
 ### Decisions and Failures
 

@@ -152,7 +152,7 @@ w = mypackage.Widget()
 * Prefer alternating quote styles instead:
 * Use double quotes on the outside with single quotes inside.
 * Or use single quotes on the outside with double quotes inside.
-* This is especially useful for HTML like "<span style='...'>text</span>".
+* For example, use `"<span class='measurement'>text</span>"` for static markup.
 
 ## LAMBDA FUNCTIONS
 * Be conservative with lambda. Prefer def for anything more than a simple key or one-liner callback.
@@ -176,9 +176,18 @@ choices = sorted(choices, key=score_choice)
 
 ## HTML UNITS IN MONOSPACE
 * When generating HTML for lab problems, render numeric values and their units in monospace for readability and alignment.
-* Use a span like:
+* Format the numeric value and style the measurement in the stylesheet. Use an autoescaping
+  template for user-supplied text.
 
-volume_text = f"<span style='font-family: monospace;'>{vol1:.1f} mL</span>"
+```python
+volume_text = f"<span class='measurement'>{vol1:.1f} mL</span>"
+```
+
+```css
+.measurement {
+  font-family: "Atkinson Hyperlegible Mono", monospace;
+}
+```
 
 ## TESTING
 

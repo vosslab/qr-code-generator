@@ -1,0 +1,59 @@
+# TypeScript site with REPO_TYPE=typescript,githubpages.
+# Manager: keep deploy-pages.yml inactive at the repository root throughout site work.
+# A human manually copies it to .github/workflows/deploy-pages.yml for activation
+# and keeps the root seed in place. See docs/GITHUB_PAGES_STYLE.md.
+# Always use the latest stable major tag for every action. Check upstream releases
+# locally before pushing. When v6 ships, advance actions/deploy-pages@v5 to @v6.
+# Update this seed and have a human sync the installed workflow.
+# All gates run locally BEFORE pushing: type checks, lint, unit and browser tests,
+# font checks, audits, and dependency updates. Verify the production build locally.
+# Every push to main automatically updates GitHub Pages. Actions and its build
+# scripts only install committed dependencies, build, upload, and publish the site.
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and upload Pages artifact
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          # Update this after local maintenance validates a newer Node major.
+          node-version: 26
+          cache: npm
+      - run: npm ci --no-audit
+      - run: ./devel/build_github_pages.sh
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    name: Publish Pages artifact
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

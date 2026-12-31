@@ -12,6 +12,26 @@ _temp*.?*
 /OTHER_REPOS/
 /LOCAL_ONLY/
 
+# === PYTHON === [PROPAGATED - LOCAL EDITS OVERWRITTEN]
+build/
+dist/
+sdist/
+*.egg
+*.egg-info/
+site/
+
+# === TYPESCRIPT === [PROPAGATED - LOCAL EDITS OVERWRITTEN]
+dist_*/
+_site/
+*.tsbuildinfo
+.prettiercache
+test-results/
+playwright-report/
+blob-report/
+coverage/
+meta.json
+stats.html
+
 # -------------------- LOCAL REPOSITORY RULES --------------------
 # ADD YOUR CUSTOM IGNORES BELOW
 # Propagation preserves this section.
