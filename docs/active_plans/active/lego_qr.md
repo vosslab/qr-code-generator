@@ -24,8 +24,8 @@ the iPhone Camera app.
 
 Apple Vision and ZXing both decoded `https://niltc.org` from the two angled
 2352-pixel-wide LDraw renders. The light-on-dark Bubbles model uses closed stud
-centers on single-round pieces and totals 162 pieces including the baseplate.
-The Mondrian model totals 161 pieces including the baseplate. The usage guide
+centers on single-round pieces and totals 268 pieces including the baseplate.
+The Mondrian model totals 384 pieces including the baseplate. The usage guide
 shows reduced-size copies of these renders. An independent integration review
 reproduced all four files per style; Apple Vision and ZXing passed on both
 styles. [USAGE.md](../../USAGE.md)
@@ -40,6 +40,6 @@ and ZXing. Bubbles now rounds both the frame and center of each finder.
 - `lego-mondrian` defaults to Blue, Red, Yellow, and White. An explicit
   foreground selection requests a two-color Mondrian arrangement.
 - Piece and baseplate colors accept case-insensitive Rebrickable names.
-- LEGO layouts use a four-module border; ASCII payloads omit ECI, and
+- Filled LEGO layouts need a plain surround beyond the board; ASCII payloads omit ECI, and
   non-ASCII text uses UTF-8 with ECI.
 - LEGO styles support PNG and WebP previews, but no logo or gradient.

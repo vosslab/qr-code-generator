@@ -20,12 +20,12 @@ def preview(settings: str, logo_bytes: object | None) -> str:
 		logo = images.normalize_logo(io.BytesIO(logo_bytes.to_py()))
 	try:
 		svg, size, qr, pieces = design.generate(options['text'], options['style'],
-			options.get('foreground'), options.get('background'), options.get('gradient'), logo)
+			options.get('foreground'), options.get('background'), options.get('gradient'), logo, options.get('fill', True))
 	except segno.DataOverflowError as error:
 		raise ValueError('Text is too long for one QR code at correction H.') from error
 	result = {
 		'svg': svg.decode(), 'size': size, 'symbol': qr.designator,
-		'count': len(pieces), 'limit': design.MAX_RASTER_SIDE,
+		'grid': len(qr.matrix), 'count': len(pieces), 'limit': design.MAX_RASTER_SIDE,
 	}
 	if pieces:
 		result['ldr'] = lego_ldraw.render_ldraw(pieces, 'qr.ldr').decode()
@@ -34,6 +34,8 @@ def preview(settings: str, logo_bytes: object | None) -> str:
 	for key in ('foreground', 'background', 'logo'):
 		if options.get(key):
 			args.append('--' + key + '=' + options[key])
+	if options.get('fill') is False:
+		args.append('--no-fill-baseplate')
 	if options.get('gradient'):
 		args.extend(['--gradient', *options['gradient']])
 	result['command'] = 'source source_me.sh && ' + shlex.join(args)

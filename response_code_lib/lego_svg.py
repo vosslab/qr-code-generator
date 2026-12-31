@@ -36,7 +36,7 @@ SVG_DEFS = """<defs>
 	</mask>
 </defs>"""
 
-ROUND_PARTS = {'14769', '15535', '4032', '35480', '98138', '4073', '85861'}
+ROUND_PARTS = {'67095', '14769', '15535', '4032', '35480', '98138', '4073', '85861'}
 
 
 #============================================
@@ -71,7 +71,14 @@ def render_piece(piece: lego_mosaic.Piece, bubbles: bool) -> str:
 	elif part == '4032':
 		svg += '<g mask="url(#axle-hole)">'
 
-	if part == '25269':
+	if part == '27925':
+		svg += (
+			f'<g transform="rotate({90 * piece.turns} 1 1)">'
+			'<path d="M.02 1.98 A1.96 1.96 0 0 1 1.98 .02 V.98 A1 1 0 0 0 .98 1.98Z"/>'
+			'<path d="M.07 1.93 A1.86 1.86 0 0 1 1.93 .07 V.93 A1 1 0 0 0 .93 1.93Z" '
+			'fill="url(#plastic)" stroke="#fff" stroke-opacity=".16" stroke-width=".03"/></g>'
+		)
+	elif part == '25269':
 		svg += (
 			f'<g transform="rotate({90 * piece.turns} .5 .5)">'
 			'<path d="M.02 .98 A.96 .96 0 0 1 .98 .02 V.98Z"/>'

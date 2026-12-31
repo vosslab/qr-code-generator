@@ -1,8 +1,8 @@
 """Protect the QR footprint when module cells merge into LEGO parts."""
 
 # PIP3 modules
-import segno
 import pytest
+import segno
 
 # local repo modules
 import response_code_lib.lego_mosaic as lego_mosaic
@@ -14,14 +14,14 @@ import response_code_lib.lego_mosaic as lego_mosaic
 	('lego-mondrian', {'Blue', 'Red'}, True),
 ))
 def test_layout_preserves_qr_cells(style: str, dark_colors: set[str], covers_light: bool) -> None:
-	"""Every oriented footprint stays within its own QR color class."""
+	"""Check overlaps, required dark cells and intentional bubble extensions."""
 	payload = 'https://niltc.org'
-	_, pieces = lego_mosaic.make_layout(payload, style, None, None)
+	qr, pieces = lego_mosaic.make_layout(payload, style, None, None)
 	board, *tiles = pieces
 	assert (board.x, board.y, board.width, board.height) == (0, 0, 32, 32)
-	qr = segno.make_qr(payload, error='L', boost_error=False)
+	assert qr.version == 3
 	start = (board.width - len(qr.matrix)) // 2
-	assert start >= 4
+	assert start == 1
 
 	expected = {
 		(x, y): bool(bit)
@@ -35,4 +35,14 @@ def test_layout_preserves_qr_cells(style: str, dark_colors: set[str], covers_lig
 			for x in range(tile.x, tile.x + tile.width):
 				assert (x, y) not in actual, f'Overlapping LEGO tiles at ({x}, {y})'
 				actual[x, y] = tile.color in dark_colors
-	assert actual == expected
+	if covers_light:
+		assert actual == expected
+		return
+	assert expected.items() <= actual.items()
+	roles = list(qr.matrix_iter(border=0, verbose=True))
+	# A macaroni footprint includes one empty corner. Other changes are data dots.
+	corners = {(tile.x + dx, tile.y + dy) for tile in tiles if tile.part == '27925'
+		for dx in range(2) for dy in range(2)}
+	added = actual.keys() - expected.keys() - corners
+	assert len(added) <= 10
+	assert all(roles[y - start][x - start] == segno.consts.TYPE_DATA_LIGHT for x, y in added)

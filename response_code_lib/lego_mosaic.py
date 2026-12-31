@@ -10,11 +10,6 @@ import response_code_lib.lego_catalog as lego_catalog
 
 QUIET_ZONE = 4
 BASEPLATES = (('3811', 32), ('4186', 48))
-ROUND_2X2 = (('15535', '14769', '4032'), 2, 2)
-ROUND_PARTS = (
-	ROUND_2X2,
-	(('98138', '4073', '85861'), 1, 1),
-)
 RECTANGULAR_TILES = (
 	(('87079',), 4, 2), (('4162',), 8, 1), (('26603',), 3, 2), (('6636',), 6, 1),
 	(('3068b',), 2, 2), (('2431',), 4, 1), (('63864',), 3, 1), (('3069b',), 2, 1),
@@ -36,21 +31,21 @@ class Piece:
 
 
 #============================================
-def choose_symbol(payload: str, background: str) -> tuple[segno.QRCode, Piece]:
+def choose_symbol(payload: str, background: str, fill: bool = True) -> tuple[segno.QRCode, Piece]:
 	"""Choose the smallest available board and strongest correction that fits."""
 	boards = [(part, side) for part, side in BASEPLATES if background in lego_catalog.AVAILABLE[part]]
 	if not boards:
 		raise ValueError(f'no supported LEGO baseplate is available in {background}')
-	symbols = []
-	for error in ('H', 'Q', 'M', 'L'):
-		try:
-			qr = segno.make_qr(payload, error=error, encoding='utf-8', eci=not payload.isascii(), boost_error=False)
-		except segno.DataOverflowError:
-			continue
-		symbols.append(qr)
 	for part, side in boards:
-		for qr in symbols:
-			if len(qr.matrix) + 2 * QUIET_ZONE <= side:
+		# Version v spans 17 + 4v studs. Fill leaves one and two blank studs.
+		version = (side - 17) // 4 if fill else None
+		for error in ('H', 'Q', 'M', 'L'):
+			try:
+				qr = segno.make_qr(payload, version=version, error=error, encoding='utf-8',
+					eci=not payload.isascii(), boost_error=False)
+			except segno.DataOverflowError:
+				continue
+			if fill or len(qr.matrix) + 2 * QUIET_ZONE <= side:
 				return qr, Piece(part, background, 0, 0, side, side)
 	raise ValueError(f'the QR payload does not fit an available LEGO baseplate in {background}')
 
@@ -90,14 +85,6 @@ def pack(
 
 
 #============================================
-def color_brightness(color: str) -> int:
-	"""Rank LEGO colors using weighted RGB brightness."""
-	red, green, blue = bytes.fromhex(lego_catalog.COLORS[color][1:])
-	brightness = 2126 * red + 7152 * green + 722 * blue
-	return brightness
-
-
-#============================================
 def finder_corners(cells: set[tuple[int, int]], start: int, side: int, color: str) -> list[Piece]:
 	"""Round both the seven-stud frame and three-stud center of each finder."""
 	part = '25269' if color in lego_catalog.AVAILABLE['25269'] else '4073'
@@ -105,16 +92,61 @@ def finder_corners(cells: set[tuple[int, int]], start: int, side: int, color: st
 	pieces = []
 	for x, y in ((start, start), (last, start), (start, last)):
 		for low, high in ((0, 6), (2, 4)):
-			corners = ((low, low), (high, low), (high, high), (low, high))
+			if low == 2 and color in lego_catalog.AVAILABLE['67095']:
+				pieces.append(Piece('67095', color, x + 2, y + 2, 3, 3))
+				cells.difference_update((y + j, x + i) for j in range(2, 5) for i in range(2, 5))
+				continue
+			macaroni = low == 0 and color in lego_catalog.AVAILABLE['27925']
+			size = 2 if macaroni else 1
+			end = high + 1 - size
+			corners = ((low, low), (end, low), (end, end), (low, end))
 			for turns, (dx, dy) in enumerate(corners):
-				cells.remove((y + dy, x + dx))
-				pieces.append(Piece(part, color, x + dx, y + dy, 1, 1, turns))
+				for row in range(y + dy, y + dy + size):
+					for col in range(x + dx, x + dx + size):
+						cells.discard((row, col))
+				pieces.append(Piece('27925' if macaroni else part, color,
+					x + dx, y + dy, size, size, turns))
 	return pieces
 
 
 #============================================
+def bubble_pattern(payload: str, qr: segno.QRCode) -> tuple[segno.QRCode, set[tuple[int, int]]]:
+	"""Choose the QR mask that leaves the fewest single dots after packing."""
+	best = None
+	for mask in range(8):
+		candidate = segno.make_qr(payload, version=qr.version, error=qr.error, mask=mask,
+			encoding='utf-8', eci=not payload.isascii(), boost_error=False)
+		roles = list(candidate.matrix_iter(border=0, verbose=True))
+		dots = {(y, x) for y, row in enumerate(roles) for x, role in enumerate(row)
+			if role == segno.consts.TYPE_DATA_DARK}
+		added = set()
+		# At H, let a circle join three neighboring dots. Never paint functional cells.
+		for required in (4, 3):
+			if required == 3 and qr.error != 'H':
+				break
+			for y, x in sorted(dots):
+				if required == 3 and len(added) >= 10:
+					break
+				block = {(y, x), (y + 1, x), (y, x + 1), (y + 1, x + 1)}
+				missing = block - dots
+				if len(missing) != 4 - required:
+					continue
+				if missing:
+					j, i = next(iter(missing))
+					if j >= len(roles) or i >= len(roles) or (j, i) in added:
+						continue
+					if roles[j][i] != segno.consts.TYPE_DATA_LIGHT:
+						continue
+					added.add((j, i))
+				dots.difference_update(block)
+		if best is None or len(dots) < best[0]:
+			best = len(dots), candidate, added
+	return best[1], best[2]
+
+
+#============================================
 def make_layout(
-		payload: str, style: str, foreground: str | None, background: str | None,
+		payload: str, style: str, foreground: str | None, background: str | None, fill: bool = True,
 ) -> tuple[segno.QRCode, list[Piece]]:
 	"""Build the baseplate and positioned parts for a LEGO QR style."""
 	if not payload:
@@ -136,7 +168,10 @@ def make_layout(
 	if background in dark_colors or any(color in dark_colors for color in light_colors):
 		raise ValueError('LEGO foreground and background colors must differ')
 
-	qr, board = choose_symbol(payload, background)
+	qr, board = choose_symbol(payload, background, fill)
+	extra = set()
+	if bubbles and fill:
+		qr, extra = bubble_pattern(payload, qr)
 	start = (board.width - len(qr.matrix)) // 2
 	data_dark = set()
 	functional_dark = set()
@@ -144,7 +179,9 @@ def make_layout(
 	roles = qr.matrix_iter(border=0, verbose=True)
 	for y, (row, role_row) in enumerate(zip(qr.matrix, roles), start=start):
 		for x, (bit, role) in enumerate(zip(row, role_row), start=start):
-			if not bit:
+			if (y - start, x - start) in extra:
+				data_dark.add((y, x))
+			elif not bit:
 				light.add((y, x))
 			elif role == segno.consts.TYPE_DATA_DARK or (bubbles and role != segno.consts.TYPE_FINDER_PATTERN_DARK):
 				data_dark.add((y, x))
@@ -155,10 +192,13 @@ def make_layout(
 	if bubbles:
 		pieces.extend(finder_corners(functional_dark, start, len(qr.matrix), dark_colors[0]))
 	pieces.extend(pack(functional_dark, dark_colors[:1], RECTANGULAR_TILES))
-	data_parts = ROUND_PARTS if bubbles else RECTANGULAR_TILES
-	if bubbles and color_brightness(dark_colors[0]) > color_brightness(background):
-		# Closed singles keep the centers of light modules bright in angled views.
-		data_parts = (ROUND_2X2, (('98138', '4073'), 1, 1))
+	data_parts = RECTANGULAR_TILES
+	if bubbles:
+		# Prefer hollow rings and closed dots when the selected color supports them.
+		color = dark_colors[0]
+		large = ('15535',) if color in lego_catalog.AVAILABLE['15535'] else ('14769', '4032')
+		small = ('4073',) if color in lego_catalog.AVAILABLE['4073'] else ('98138', '85861')
+		data_parts = ((large, 2, 2), (small, 1, 1))
 	pieces.extend(pack(data_dark, dark_colors, data_parts))
 	if not bubbles:
 		pieces.extend(pack(light, light_colors, RECTANGULAR_TILES))

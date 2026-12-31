@@ -40,7 +40,9 @@ mkdir -p dist
 	--sourcemap \
 	--outfile=dist/main.js
 
-cp src/index.html dist/index.html
+# A new deployment must load matching UI, worker and Python code.
+revision="$(git rev-parse --short HEAD)"
+sed "s/main.js\"/main.js?v=$revision\"/; s/style.css\"/style.css?v=$revision\"/" src/index.html > dist/index.html
 cp src/style.css dist/style.css
 touch dist/.nojekyll
 

@@ -20,11 +20,13 @@ const list = element("csv") as HTMLButtonElement;
 const copy = element("copy") as HTMLButtonElement;
 const pieces = select("pieces");
 const board = select("board");
-const worker = new Worker(new URL("worker.js", import.meta.url), { type: "module" });
+const version = new URL(import.meta.url).search;
+const worker = new Worker(new URL("worker.js" + version, import.meta.url), { type: "module" });
 
 interface Design {
   svg: string;
   size: number;
+  grid: number;
   limit: number;
   symbol: string;
   count: number;
@@ -54,7 +56,7 @@ for (const [value, name] of Object.entries(styles)) {
   radio.checked = value === "square";
   const image = new Image(160, 160);
   image.alt = "";
-  image.src = "styles/" + value + ".webp";
+  image.src = "styles/" + value + ".webp" + version;
   label.append(radio, image, name);
   element("gallery").append(label);
 }
@@ -89,7 +91,16 @@ function updateExport(): void {
   const pixels = design.size * scale.valueAsNumber;
   status.className = "";
   status.textContent = design.count
-    ? design.size + " × " + design.size + " studs · " + design.count + " pieces"
+    ? design.grid +
+      " × " +
+      design.grid +
+      " grid on " +
+      design.size +
+      " × " +
+      design.size +
+      " studs · " +
+      design.count +
+      " pieces"
     : "";
   if (!svg && (!scale.validity.valid || pixels > design.limit)) {
     fail("Use 1 to " + Math.floor(design.limit / design.size) + " pixels per unit or choose SVG.");
@@ -124,8 +135,12 @@ function refresh(event?: Event): void {
   element("second").hidden = !gradient;
   input("paper").disabled = input("clear").checked;
   const text = (element("text") as HTMLTextAreaElement).value;
+  const fill = input("fill").checked;
+  element("border").textContent = fill
+    ? "Leave three more studs of plain background around the board for scanning."
+    : "Keep all four border studs on the board.";
   const colors = lego
-    ? { foreground: pieces.value || undefined, background: board.value }
+    ? { fill, foreground: pieces.value || undefined, background: board.value }
     : {
         foreground: gradient ? undefined : input("ink").value,
         gradient: gradient ? [input("ink").value, input("end").value] : undefined,

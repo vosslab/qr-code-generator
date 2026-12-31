@@ -67,14 +67,21 @@ pixels per stud.
 ### Bubbles
 
 `lego-bubbles` uses circular pieces outside the three rounded finder patterns.
-The example uses 24 quarter-round tiles (25269) and totals 162 pieces including the 32-stud Bright Green baseplate.
+The example uses 12 macaroni tiles (27925) for the corners and 33 hollow rings
+(15535) among the dots. It totals 268 pieces including the Bright Green baseplate.
+Where available, one round 3 x 3 tile (67095) forms each finder center. Lime uses
+quarter-round corners and flat tiles instead.
+
+Filled Bubbles favors patterns with fewer single dots. At correction H it can
+cover up to ten extra data cells to merge dots into rings. Check the scan before
+building.
 
 ![Angled LDraw render of Lime Bubbles pieces on a Bright Green baseplate](screenshots/lego_bubbles.webp)
 
 ### Mondrian
 
 `lego-mondrian` uses Blue, Red, Yellow, and White tiles on a White baseplate.
-The example has 161 pieces including the 32-stud baseplate. Set `--foreground`
+The example has 384 pieces including the 32-stud baseplate. Set `--foreground`
 to select a single foreground color and use the baseplate color for the other
 tiles.
 
@@ -89,7 +96,12 @@ clear difference in brightness and test the finished mosaic with your phone
 camera in its display lighting. See the bundled color and part availability
 data. [data/lego_catalog.json](../data/lego_catalog.json)
 
-Layouts use a four-module quiet zone. The generator tries an available 32-stud
+Both LEGO styles fill the baseplate by default, using 29 x 29 modules on 32 studs
+or 45 x 45 on 48. Leave three additional studs of plain, matching background
+around the board. Uncheck **Fill baseplate** or use `--no-fill-baseplate` to keep
+the entire four-module border on the board.
+
+The generator tries an available 32-stud
 baseplate first, followed by a 48-stud baseplate. It tries error correction
 levels H, Q, M, and L in that order for each size. It encodes non-ASCII text
 with UTF-8 ECI and omits ECI for ASCII. Use a standard style for a center logo

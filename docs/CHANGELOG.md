@@ -4,6 +4,12 @@
 
 ### Additions and New Features
 
+- Fill LEGO baseplates by default. Uncheck Fill baseplate or use `--no-fill-baseplate`
+  to keep the whole quiet zone on the board.
+- Use macaroni corners, round 3 x 3 centers in supported colors and hollow rings
+  for Bubbles. Favor larger circles and merge nearby dots at correction H.
+- Use deployment revisions in Pages asset URLs to refresh cached worker code and layouts.
+
 - Round the Bubbles finder frames and centers with quarter-round tiles and use
   circular parts throughout the rest of the QR code.
 

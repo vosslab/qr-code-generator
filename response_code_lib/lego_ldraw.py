@@ -13,6 +13,8 @@ import response_code_lib.lego_catalog as lego_catalog
 LDRAW_PARTS = {'4032': '4032a', '4073': '6141'}
 
 PARTS = {
+	'67095': ('Tile Round 3 x 3', 3, 3),
+	'27925': ('Tile Round Corner 2 x 2 Macaroni', 2, 2),
 	'25269': ('Tile 1 x 1 Quarter Round', 1, 1),
 	'3811': ('Baseplate 32 x 32', 32, 32),
 	'4186': ('Baseplate 48 x 48', 48, 48),
@@ -53,7 +55,11 @@ def render_ldraw(pieces: list[lego_mosaic.Piece], filename: str) -> bytes:
 		size = board.width
 		x = -size * 10 + 10 + piece.x * 20 + (piece.width - 1) * 10
 		z = size * 10 - 10 - piece.y * 20 - (piece.height - 1) * 10
-		if piece.part == '25269':
+		if piece.part == '27925':
+			# The part origin is the stud nearest the inside of the bend.
+			x += (10, -10, -10, 10)[piece.turns]
+			z += (-10, -10, 10, 10)[piece.turns]
+		if piece.part in ('25269', '27925'):
 			# The unrotated LDraw part curves toward the lower right in the board view.
 			matrix = ('-1 0 0 0 1 0 0 0 -1', '0 0 -1 0 1 0 1 0 0',
 				'1 0 0 0 1 0 0 0 1', '0 0 1 0 1 0 -1 0 0')[piece.turns]

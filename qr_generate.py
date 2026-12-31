@@ -66,6 +66,8 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 	foreground.add_argument('-g', '--gradient', dest='gradient', type=hex_color, nargs=2,
 		metavar=('START', 'END'), help='diagonal gradient using two #RRGGBB colors')
 	parser.add_argument('--lossless', action='store_true', help='encode WebP losslessly (default: quality 95)')
+	parser.add_argument('--fill-baseplate', action=argparse.BooleanOptionalAction,
+		help='fill the LEGO board by default. Disable for a full four-stud border')
 	args = parser.parse_args()
 	if args.lossless and args.output.suffix.lower() != '.webp':
 		parser.error('--lossless requires a .webp output')
@@ -76,6 +78,8 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 	if args.box_size < 1:
 		parser.error('--box-size must be a positive integer')
 	lego = args.style in design.LEGO_STYLES
+	if args.fill_baseplate is not None and not lego:
+		parser.error('--fill-baseplate requires a LEGO style')
 	if lego and (args.logo is not None or args.gradient is not None):
 		parser.error('LEGO styles do not support --logo or --gradient')
 	try:
@@ -127,7 +131,7 @@ def main() -> None:
 		suffix = args.output.suffix.lower()
 		logo = images.normalize_logo(args.logo) if args.logo is not None else None
 		svg, size, _, pieces = design.generate(args.url, args.style, args.foreground, args.background,
-			args.gradient, logo)
+			args.gradient, logo, args.fill_baseplate is not False)
 		outputs = {args.output: render_output(svg, suffix, size, args.box_size, args.lossless)}
 		if pieces:
 			ldr_path = args.output.with_suffix('.ldr')

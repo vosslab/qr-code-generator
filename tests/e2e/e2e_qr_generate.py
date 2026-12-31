@@ -163,7 +163,7 @@ def check_lego_exports(directory: pathlib.Path) -> None:
 
 	short_url = 'https://example.com'
 	output = directory / 'lego-large-default.svg'
-	result = run_cli(short_url, output, '--style', 'lego-mondrian')
+	result = run_cli(short_url, output, '--style', 'lego-mondrian', '--no-fill-baseplate')
 	assert result.returncode == 0, result.stderr
 	verify_payload(output, short_url)
 	verify_lego_parts(output, '4186', {'Blue', 'Red', 'Yellow', 'White'})

@@ -4,7 +4,7 @@ async function start(): Promise<PyodideInterface> {
   const runtime = new URL("pyodide.mjs", import.meta.url);
   const { loadPyodide }: typeof import("pyodide") = await import(runtime.href);
   const py = await loadPyodide({ indexURL: new URL(".", runtime).href });
-  for (const name of ["segno.whl", "generator.zip"]) {
+  for (const name of ["segno.whl", "generator.zip" + new URL(import.meta.url).search]) {
     const response = await fetch(name);
     if (!response.ok) throw new Error("Unable to load " + name);
     py.unpackArchive(await response.arrayBuffer(), "zip");
