@@ -71,14 +71,25 @@ def render_piece(piece: lego_mosaic.Piece, bubbles: bool) -> str:
 	elif part == '4032':
 		svg += '<g mask="url(#axle-hole)">'
 
-	if part in ('27925', '79393', '27507'):
+	if part == '65138':
+		svg += (
+			'<path fill-rule="evenodd" d="M.02 2a1.98 1.98 0 1 0 3.96 0a1.98 1.98 0 1 0 -3.96 0Z '
+			'M1.7 2a.3 .3 0 1 0 .6 0a.3 .3 0 1 0 -.6 0Z"/>'
+			'<circle cx="2" cy="2" r="1.96" fill="none" stroke="url(#plastic)" stroke-width=".08"/>'
+			'<circle cx="2" cy="2" r=".32" fill="none" stroke="#000" stroke-opacity=".24" stroke-width=".05"/>'
+		)
+		for x in (1, 2):
+			for y in (1, 2):
+				svg += f'<use href="#stud" x="{x}" y="{y}"/>'
+	elif part in ('27925', '79393', '27507', '24599'):
+		band = 2 if part == '24599' else 1
 		r = piece.width
 		svg += f'<g transform="rotate({90 * piece.turns} {r / 2} {r / 2})">'
 		for inset, style in ((.02, ''), (.07, ' fill="url(#plastic)" stroke="#fff" stroke-opacity=".16" stroke-width=".03"')):
 			end = r - inset
 			outer = r - 2 * inset
 			svg += (f'<path d="M{inset} {end} A{outer} {outer} 0 0 1 {end} {inset} '
-				f'V{1 - inset} A{r - 1} {r - 1} 0 0 0 {1 - inset} {end}Z"{style}/>')
+				f'V{band - inset} A{r - band} {r - band} 0 0 0 {band - inset} {end}Z"{style}/>')
 		svg += '</g>'
 	elif part == '3396':
 		svg += (

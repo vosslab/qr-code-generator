@@ -9,13 +9,15 @@ import collections.abc
 
 import segno
 
+import response_code_lib.hybrid as hybrid
 import response_code_lib.lego_catalog as lego_catalog
 import response_code_lib.lego_mosaic as mosaic
 
 
 # Index each diameter's bonuses by the number of quarter arcs present.
-MACARONI = ('27925', '79393', '27507')
-RING_BONUSES = {8: (0, 0, 2, 4, 10), 6: (0, 0, 2, 4, 10), 4: (0, 0, 1, 2, 5)}
+MACARONI = ('27925', '79393', '27507', '24599')
+MAX_BARS = 6
+RING_BONUSES = {10: (0, 0, 4, 8, 15), 8: (0, 0, 4, 8, 15), 6: (0, 0, 3, 6, 10), 4: (0, 0, 2, 3, 5)}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -24,10 +26,11 @@ class Weights:
 	join: int = 2
 	isolated: int = 2
 	corner: int = 5
-	line: int = 8
+	line: int = 1
 	ring: int = 1
 	arrow: int = 0
 	splat: int = 0
+	large_corner: int = 3
 
 
 PROFILES = {
@@ -35,7 +38,7 @@ PROFILES = {
 	'flow': Weights(join=5),
 	'bubbles': Weights(ring=2),
 	'minimalist': Weights(isolated=4, join=1),
-	'geometric': Weights(arrow=2, line=12),
+	'geometric': Weights(arrow=2, line=2),
 	'organic': Weights(join=3, splat=2),
 }
 
@@ -63,6 +66,9 @@ def features(piece: mosaic.Piece, stride: int) -> tuple[int, int, int, int]:
 		row = piece.y if y > piece.y else y + piece.height - 1
 		col = piece.x if x > piece.x else x + piece.width - 1
 		ends = (1 << (2 * (row * stride + x))) | (1 << (2 * (y * stride + col) + 1))
+		if piece.part == '24599':
+			# Two-stud-wide ends only join other wide ends.
+			ends <<= 2 * stride * stride
 	return 0, reserved, visible, ends
 
 
@@ -100,6 +106,9 @@ def footprint(piece: mosaic.Piece) -> tuple[tuple[int, int], ...]:
 	"""Reserve the studs crossed by the splat's lobes as well as its 2 x 2 center."""
 	cells = [(y, x) for y in range(piece.y, piece.y + piece.height)
 		for x in range(piece.x, piece.x + piece.width)]
+	if piece.part == '24599':
+		cx, cy = arc_center(piece)
+		cells = [(y, x) for y, x in cells if math.hypot(abs(x + .5 - cx) + .5, abs(y + .5 - cy) + .5) > 3]
 	if piece.part == '80677':
 		for dy, dx in ((-1, -1), (-1, 0), (-1, 1), (-1, 2), (0, -1), (0, 2), (2, 0), (2, 1)):
 			for _ in range(piece.turns):
@@ -113,12 +122,15 @@ def coverage(piece: mosaic.Piece, start: int) -> set[tuple[int, int]]:
 	"""Return QR cell centers under plastic, excluding the holes in macaroni arcs."""
 	cells = set()
 	r = piece.width
+	inner = 3 if piece.part == '24599' else r - 1
 	cx, cy = arc_center(piece)
 	for y in range(piece.y, piece.y + piece.height):
 		for x in range(piece.x, piece.x + piece.width):
+			if piece.part == '65138' and math.hypot(x - piece.x - 1.5, y - piece.y - 1.5) > 2:
+				continue
 			if piece.part == '3396' and (x - piece.x + y - piece.y) % 2 != piece.turns:
 				continue
-			if piece.part in MACARONI and not r - 1 <= math.hypot(x + .5 - cx, y + .5 - cy) < r:
+			if piece.part in MACARONI and not inner <= math.hypot(x + .5 - cx, y + .5 - cy) < r:
 				continue
 			if piece.part in ('14719', '27263') and abs(x + .5 - cx) < 1 and abs(y + .5 - cy) < 1:
 				continue
@@ -128,7 +140,7 @@ def coverage(piece: mosaic.Piece, start: int) -> set[tuple[int, int]]:
 
 #============================================
 def replacements(
-		side: int, dark: set[tuple[int, int]], color: str, start: int,
+		side: int, color: str, start: int,
 ) -> list[tuple[mosaic.Piece, ...]]:
 	"""Offer whole patches, including expensive dots that can undo an earlier merge."""
 	patches = []
@@ -140,19 +152,19 @@ def replacements(
 			patches.append((mosaic.Piece('25269', color, x + start, y + start, 1, 1, turn),))
 		for width, height, part in (
 				(4, 1, '2431'), (1, 4, '2431'), (2, 2, '15535'), (2, 2, '3396'), (2, 2, '80677'),
-				(2, 2, '27925'), (3, 3, '79393'), (4, 4, '27507')):
+				(2, 2, '14719'), (2, 2, '27263'), (2, 2, '27925'), (3, 3, '79393'),
+				(4, 4, '27507'), (4, 4, '65138'), (5, 5, '24599')):
 			if color not in lego_catalog.AVAILABLE[part]:
 				continue
-			box = {(y + j, x + i) for j in range(height) for i in range(width)}
-			if y + height > side or x + width > side or not box & dark:
+			if y + height > side or x + width > side:
 				continue
-			if part in ('3396', '80677'):
+			if part in ('3396', '80677', '14719', '27263'):
 				if part == '80677' and (min(x, y) == 0 or max(x, y) + 2 >= side):
 					continue
 				for turn in range(2 if part == '3396' else 4):
 					patches.append((mosaic.Piece(part, color, x + start, y + start, 2, 2, turn),))
 				continue
-			if part in ('15535', '2431'):
+			if part in ('15535', '2431', '65138'):
 				patches.append((mosaic.Piece(part, color, x + start, y + start, width, height),))
 				continue
 			size = width
@@ -209,6 +221,9 @@ def scramble(
 				continue
 			y, x = boxes[i][0]
 			part = MACARONI[math.isqrt(len(boxes[i])) - 2]
+			if len(boxes[i]) > 16:
+				part = '24599'
+				x = min(col for _, col in boxes[i])
 			if move == "slide":
 				dy, dx = rng.choice(((1, 0), (-1, 0), (0, 1), (0, -1)))
 				y, x = y + dy, x + dx
@@ -308,15 +323,44 @@ def proposal(
 
 
 #============================================
+def bar_penalty(count: int) -> int:
+	"""Each additional pair of bars costs one more per bar."""
+	pairs = count // 2
+	return pairs * (pairs - 1) + (count - 2 * pairs) * pairs
+
+
+#============================================
+def piece_cost(piece: mosaic.Piece, single_cost: int, weights: Weights) -> int:
+	"""Include the arc credit balanced by unmatched ends in pattern_cost."""
+	if piece.width == piece.height == 1:
+		return single_cost
+	cost = 1 - weights.join if piece.part in MACARONI else 1
+	if piece.part == '24599':
+		cost -= weights.large_corner
+	elif piece.part == '3396':
+		cost -= weights.arrow
+	elif piece.part == '80677':
+		cost -= weights.splat
+	return cost
+
+
+#============================================
+def layout_cost(layout: list[mosaic.Piece], single_cost: int, weights: Weights) -> int:
+	"""Compute the absolute local optimizer objective, including the baseplate."""
+	stride = layout[0].width + 1
+	state = toggle_features((0, 0, 0, 0), (features(p, stride) for p in layout[1:]))
+	cost = sum(piece_cost(p, single_cost, weights) for p in layout)
+	cost += bar_penalty(sum(p.part == '2431' for p in layout))
+	arcs = collections.Counter((2 * p.width, arc_center(p)) for p in layout if p.part in MACARONI)
+	bonus = sum(RING_BONUSES[d][n] for (d, center), n in arcs.items())
+	return cost + pattern_cost(state, stride, weights) - weights.ring * bonus
+
+
+#============================================
 def compact_singles(
 		lines: dict, squares: dict, occupied: dict, boxes: list[tuple], anchored: dict,
 ) -> tuple[set[int], set[int]] | None:
-	"""Try four in a line before using any of those singles in a square."""
-	while lines:
-		i, _ = lines.popitem()
-		drop = set().union(*(occupied[cell] for cell in boxes[i]))
-		if len(drop) == 4 and all(len(boxes[j]) == 1 for j in drop):
-			return {i}, drop
+	"""Give corners and diagonals first choice of shared singles."""
 	while squares:
 		(y, x), _ = squares.popitem()
 		# A macaroni's inner corner in each of its four rotations.
@@ -339,12 +383,20 @@ def compact_singles(
 			if options:
 				turn = next(k for k, cell in enumerate(corners) if not occupied[cell])
 				return {options[turn]}, drop
+	while lines:
+		i, _ = lines.popitem()
+		drop = set().union(*(occupied[cell] for cell in boxes[i]))
+		if len(drop) == 4 and all(len(boxes[j]) == 1 for j in drop):
+			return {i}, drop
 	return None
 
 
 #============================================
 def merge_straights(pieces: list[mosaic.Piece]) -> list[mosaic.Piece]:
-	"""Replace four singles without changing any covered stud, even in a function pattern."""
+	"""Replace four singles while part 2431 is still in stock."""
+	remaining = MAX_BARS - sum(p.part == '2431' for p in pieces)
+	if remaining <= 0:
+		return pieces.copy()
 	singles = {(p.y, p.x): p for p in pieces if p.width == p.height == 1
 		and p.color in lego_catalog.AVAILABLE['2431']}
 	# A dot inside an arc can fit where a rectangular tile cannot.
@@ -355,6 +407,8 @@ def merge_straights(pieces: list[mosaic.Piece]) -> list[mosaic.Piece]:
 	removed = set()
 	lines = []
 	for y, x in sorted(singles):
+		if len(lines) == remaining:
+			break
 		if (y, x) not in singles:
 			continue
 		color = singles[y, x].color
@@ -368,24 +422,37 @@ def merge_straights(pieces: list[mosaic.Piece]) -> list[mosaic.Piece]:
 
 
 #============================================
-def corner_swaps(pieces: list[mosaic.Piece]) -> collections.abc.Iterator[list[mosaic.Piece]]:
-	"""Try the matching macaroni before the color's corner fallback."""
-	color = pieces[1].color
-	parts = [part for part in ('27925', '14719', '27263') if color in lego_catalog.AVAILABLE[part]]
-	singles = {(p.y, p.x): p for p in pieces[1:] if p.width == p.height == 1}
-	blocked = {cell for p in pieces[1:] if p.width > 1 or p.height > 1 for cell in footprint(p)}
-	# Every L has at least one occupied cell in its top row.
-	anchors = {(y, x - dx) for y, x in singles for dx in (0, 1)}
-	for y, x in sorted(anchors):
-		corners = ((y + 1, x + 1), (y + 1, x), (y, x), (y, x + 1))
-		if not blocked.isdisjoint(corners):
+def merge_groups(pieces: list[mosaic.Piece], corner: str, rng: random.Random | None = None) -> list[mosaic.Piece]:
+	"""Pack disjoint groups of round singles together before trying individual swaps."""
+	dots = {(p.y, p.x): p for p in pieces[1:] if p.part == '98138'}
+	blocked = {cell for p in pieces[1:] if p.part != '98138' for cell in footprint(p)}
+	groups = []
+	for y, x in sorted({(y, x - dx) for y, x in dots for dx in (0, 1)}):
+		cells = ((y + 1, x + 1), (y + 1, x), (y, x), (y, x + 1))
+		if not blocked.isdisjoint(cells):
 			continue
-		drop = {singles[cell] for cell in corners if cell in singles}
-		if len(drop) == 3:
-			turn = next(k for k, cell in enumerate(corners) if cell not in singles)
-			rest = [p for p in pieces if p not in drop]
-			for part in parts:
-				yield rest + [mosaic.Piece(part, color, x, y, 2, 2, turn)]
+		filled = [k for k, cell in enumerate(cells) if cell in dots]
+		if len(filled) == 4:
+			part, turn = '15535', 0
+		elif len(filled) == 3 and corner:
+			part, turn = corner, next(k for k in range(4) if k not in filled)
+		elif filled in ([0, 2], [1, 3]):
+			part, turn = '3396', filled[0]
+		else:
+			continue
+		color = dots[cells[filled[0]]].color
+		if color in lego_catalog.AVAILABLE[part] and all(dots[cells[k]].color == color for k in filled):
+			groups.append((len(filled), cells, mosaic.Piece(part, color, x, y, 2, 2, turn)))
+	removed = set()
+	added = []
+	if rng is not None:
+		rng.shuffle(groups)
+	for _, cells, tile in sorted(groups, key=lambda group: -group[0]):
+		if blocked.isdisjoint(cells):
+			blocked.update(cells)
+			removed.update(dots[cell] for cell in cells if cell in dots)
+			added.append(tile)
+	return [p for p in pieces if p not in removed] + added
 
 
 #============================================
@@ -414,7 +481,8 @@ def recoveries(
 def candidates(
 		qr: segno.QRCode, pieces: list[mosaic.Piece],
 		*, prefer_rings: bool = False, single_cost: int = 1, rounds: int = 6,
-		weights: Weights = PROFILES['balanced'],
+		weights: Weights = PROFILES['balanced'], random_seed: int = 0,
+		readable: collections.abc.Callable[[list[mosaic.Piece]], bool] | None = None,
 ) -> list[list[mosaic.Piece]]:
 	"""Anneal whole-piece edits. The browser uses only the original tile toggles."""
 	start = (pieces[0].width - len(qr.matrix)) // 2
@@ -424,14 +492,44 @@ def candidates(
 	original = len(tiles)
 	toggles = list(range(1, original))
 	patches = []
+	finder_move = None
+	group_moves = []
+	rng = random.Random(random_seed)
+	streams = [random.Random(rng.getrandbits(64)) for _ in hybrid.TEMPERATURES] if readable else []
 	if prefer_rings and toggles:
+		if all(p.part == '98138' for p in pieces[1:]):
+			color = pieces[1].color
+			roles = qr.matrix_iter(border=0, verbose=True)
+			cells = {(y, x) for y, row in enumerate(roles, start) for x, role in enumerate(row, start)
+				if role == segno.consts.TYPE_FINDER_PATTERN_DARK}
+			drop = {i for i in toggles if (tiles[i].y, tiles[i].x) in cells}
+			frames = mosaic.finder_corners(cells, start, len(qr.matrix), color)
+			frames.extend(mosaic.pack(cells, (color,), mosaic.RECTANGULAR_TILES + ((('98138',), 1, 1),)))
+			tiles.extend(frames)
+			finder_move = set(range(original, len(tiles))), drop
 		indices = {piece: i for i, piece in enumerate(tiles)}
-		for patch in replacements(len(qr.matrix), dark, tiles[toggles[0]].color, start):
+		for patch in replacements(len(qr.matrix), tiles[toggles[0]].color, start):
 			for piece in patch:
 				if piece not in indices:
 					indices[piece] = len(tiles)
 					tiles.append(piece)
 			patches.append(tuple(indices[piece] for piece in patch))
+		if finder_move:
+			framed = [tile for i, tile in enumerate(tiles[:original]) if i not in finder_move[1]] + frames
+			# Offer complete groups early, before destructive moves erase the dots.
+			corners = [''] + [part for part in ('27925', '27263', '14719') if color in lego_catalog.AVAILABLE[part]]
+			for n in range(rounds if readable else (rounds + 1) // 2):
+				stream = streams[n % len(streams)] if readable else rng
+				packed = merge_groups(framed, corners[n % len(corners)], stream)
+				if stream.randrange(2):
+					packed = merge_straights(packed)
+				for tile in packed:
+					if tile not in indices:
+						indices[tile] = len(tiles)
+						tiles.append(tile)
+				move = ({indices[t] for t in set(packed) - set(framed)},
+					{indices[t] for t in set(framed) - set(packed)})
+				group_moves.append(move)
 	boxes = []
 	rings = {}
 	arcs_by_cell = collections.defaultdict(list)
@@ -441,16 +539,12 @@ def candidates(
 	masks = []
 	for i, piece in enumerate(tiles):
 		boxes.append(footprint(piece) if i else ())
-		costs.append(single_cost if piece.width == piece.height == 1 else 1)
 		if prefer_rings:
+			costs.append(piece_cost(piece, single_cost, weights))
 			masks.append(features(piece, stride) if i else (0, 0, 0, 0))
-			if piece.part == '3396':
-				costs[i] -= weights.arrow
-			elif piece.part == '80677':
-				costs[i] -= weights.splat
+		else:
+			costs.append(single_cost if piece.width == piece.height == 1 else 1)
 		if prefer_rings and piece.part in MACARONI:
-			# Subtract one per arc, then add half the unmatched end count in pattern_cost.
-			costs[i] -= weights.join
 			rings[i] = (2 * piece.width, arc_center(piece))
 			for y, x in coverage(piece, start):
 				arcs_by_cell[y + start, x + start].append(i)
@@ -464,7 +558,6 @@ def candidates(
 				dots[tile.y, tile.x] = i
 	repair_groups = [repairs[i] for i in range(len(repairs))]
 	full_rings = [patch for patch in patches if len(patch) == 4]
-	rng = random.Random(0)
 	initial = frozenset(range(original))
 	finalists = {initial: 0}
 	original_patches = []
@@ -481,13 +574,50 @@ def candidates(
 		if tiles[i].part != "25269":
 			original_patches.append(patch)
 	squares = list(dict.fromkeys((y, x) for y, x, part in anchored if part in ('15535', '27925', '3396')))
+	bars = {i for i, tile in enumerate(tiles) if tile.part == '2431'}
+	# Give large parts a chance before smaller merges consume the dense patches.
+	large = [i for i, tile in enumerate(tiles) if tile.part in ('24599', '65138', '27507')]
+	small_rings = [patch for patch in full_rings if tiles[patch[0]].part == '27925']
+	if finder_move:
+		data = sum(masks[i][0] for i in toggles if i not in finder_move[1])
+		large.sort(key=lambda i: (masks[i][2] & data).bit_count() / masks[i][2].bit_count(), reverse=True)
+		small_rings.sort(key=lambda patch: sum((masks[i][2] & data).bit_count() for i in patch),
+			reverse=True)
 	seeds = []
-	for index in range(rounds * (2 if patches else 1)):
+	population = hybrid.Population(rng, finalists, tiles, rings)
+	checked = set()
+	work = collections.deque((i, None) for i in range(rounds * (2 if patches else 1)))
+	while work:
+		index, child = work.popleft()
 		explore = index >= rounds
-		seed = seeds[index - rounds] if explore else initial
+		method = None
+		seed = initial
+		if child:
+			slot, seed, exchange = child
+			heat = hybrid.TEMPERATURES[slot]
+			method = 'cross'
+		elif explore and readable:
+			slot, seed, heat, method = population.start(index - rounds)
+			if (index - rounds) % 4 == 0:
+				first = ((index - rounds) // 4) % len(streams)
+				pair = hybrid.crossover(population, first, len(qr.matrix), start, boxes, costs, bars, MAX_BARS, dots)
+				for offset, (parent, move) in enumerate(pair):
+					target = (first + offset) % len(streams)
+					work.appendleft((index, (target, parent, move)))
+		elif explore:
+			seed = seeds[index - rounds]
+		elif readable:
+			slot = index % len(streams)
+		if readable:
+			rng = streams[slot]
+		# Scan a variable-length chain so interacting edits can pass together.
+		remaining = rng.choice((1, 1, 2, 3, 5, 8)) if readable else None
+		if readable and not explore and finder_move:
+			remaining = 1 if index == 0 else rng.choice((2, 3, 3, 4, 6))
 		steps = (120 if patches else 40) * len(toggles)
 		active = set(seed)
 		if prefer_rings:
+			bar_count = len(bars & active)
 			state = toggle_features((0, 0, 0, 0), (masks[i] for i in seed))
 			penalty = pattern_cost(state, stride, weights)
 		best = seed
@@ -502,11 +632,46 @@ def candidates(
 		pending_lines = dict.fromkeys(lines)
 		rng.shuffle(squares)
 		pending_squares = dict.fromkeys(squares)
+		hop = method == 'rebuild'
+		if child:
+			remaining += 1
 		for step in range(steps):
-			cooling = .02 ** (step / steps)
+			progress = (index % rounds + step / steps) / rounds if readable else step / steps
+			cooling = .02 ** progress
 			match = None
 			# Give disruptive moves time to interact before greedily rebuilding groups.
-			if (pending_lines or pending_squares) and (index == 0 or rng.random() > cooling):
+			if child and step == 0:
+				match = exchange
+			elif hop and step == 0:
+				patch = (rng.choice(large),) if large and rng.randrange(2) else rng.choice(patches)
+				match = hybrid.region(rng, patch, boxes, occupied, dots, active)
+				area = {cell for i in match[0] | match[1] for cell in boxes[i]}
+				pending_lines = {i: None for i in lines if not area.isdisjoint(boxes[i])}
+				pending_squares = {p: None for p in squares if p in area}
+			elif hop:
+				match = compact_singles(pending_lines, pending_squares, occupied, boxes, anchored)
+				if not match:
+					break
+			elif step == 0 and not explore and finder_move and (readable or index % 2 == 0):
+				match = finder_move
+			elif step == 1 and not explore and group_moves and finder_move[0] <= active:
+				match = group_moves[index if readable else index // 2]
+				if readable and index % 2 and match[0]:
+					add = set(rng.sample(sorted(match[0]), rng.randint(1, len(match[0]))))
+					match = add, {j for i in add for cell in boxes[i] for j in occupied[cell]}
+			elif small_rings and ((step == 2 and not explore and index % 4 == 0)
+					or (method == 'ring' and step == 0)):
+				# Trade the whole area in one move, including earlier small merges.
+				ring = set(small_rings[(index // 4) % len(small_rings)])
+				covered = {j for i in ring for cell in boxes[i] for j in occupied[cell]}
+				match = ring - active, covered - ring
+			elif finder_move and large and ((step == 2 and not explore and index % 4 == 2)
+					or (method == 'large' and step == 0)):
+				i = large[(index // 4) % len(large)]
+				if i not in active:
+					match = {i}, {j for cell in boxes[i] for j in occupied[cell]}
+			elif (pending_lines or pending_squares) and (method == 'compact' or
+					(method != 'swap' and (index == 0 or rng.random() > cooling))):
 				match = compact_singles(pending_lines, pending_squares, occupied, boxes, anchored)
 			if match:
 				add, drop = match
@@ -526,14 +691,24 @@ def candidates(
 				bonuses = RING_BONUSES[ring[0]]
 				improvement += weights.ring * (bonuses[arcs[ring] + diff] - bonuses[arcs[ring]])
 			if prefer_rings:
+				trial_bars = bar_count + len(bars & add) - len(bars & drop)
+				if trial_bars > MAX_BARS:
+					continue
+				improvement += bar_penalty(bar_count) - bar_penalty(trial_bars)
 				trial = toggle_features(state, (masks[i] for i in add | drop))
 				trial_penalty = pattern_cost(trial, stride, weights)
 				improvement += penalty - trial_penalty
 			temperature = (0.6 if explore else 2.0) * cooling
-			if improvement < 0 and rng.random() >= math.exp(improvement / temperature):
+			if method:
+				temperature = heat
+			if hop and step and improvement < 0:
+				continue
+			if not hop and not (method and step == 0) and improvement < 0 and rng.random() >= math.exp(
+					improvement / temperature):
 				continue
 			gain += improvement
 			if prefer_rings:
+				bar_count = trial_bars
 				state, penalty = trial, trial_penalty
 			arcs.update(delta)
 			active.difference_update(drop)
@@ -551,26 +726,34 @@ def candidates(
 							pending_lines[line] = None
 						for corner in ((y, x), (y - 1, x), (y, x - 1), (y - 1, x - 1)):
 							pending_squares[corner] = None
-			if (gain, -len(active)) > (best_gain, -len(best)):
+			if (method and best == seed) or (gain, -len(active)) > (best_gain, -len(best)):
 				best = frozenset(active)
 				best_gain = gain
 				# Save early improvements densely before deletions make the symbol unreadable.
-				if gain >= next_snapshot:
+				if not readable and (match or gain >= next_snapshot):
 					finalists[best] = gain
-					next_snapshot = gain + max(1, gain // 3)
+					# Always keep successful group moves, sample other improvements.
+					next_snapshot = gain + max(1, (gain - finalists[seed]) // 3)
+			if remaining is not None and not hop:
+				remaining -= 1
+				if not remaining:
+					break
+		if readable:
+			if best in checked:
+				continue
+			checked.add(best)
+			if not readable([tiles[i] for i in sorted(best)]):
+				continue
+			population.retain(best, best_gain)
+			if method:
+				population.accept(slot, method, best, best_gain)
+			elif slot not in population.parents or best_gain > finalists[population.parents[slot]]:
+				population.parents[slot] = best
 		finalists[best] = best_gain
 		if patches and not explore:
 			seeds.append(best)
 	ranked = []
 	for ids, gain in finalists.items():
 		layout = [tiles[i] for i in sorted(ids)]
-		if prefer_rings:
-			layout = merge_straights(layout)
-			merges = (len(ids) - len(layout)) // 3
-			gain += merges * (4 * single_cost - 1)
-			if merges:
-				before = toggle_features((0, 0, 0, 0), (masks[i] for i in ids))
-				after = toggle_features((0, 0, 0, 0), (features(p, stride) for p in layout[1:]))
-				gain += pattern_cost(before, stride, weights) - pattern_cost(after, stride, weights)
 		ranked.append((-gain, len(layout), sorted(ids), layout))
 	return [layout for _, _, _, layout in sorted(ranked)]

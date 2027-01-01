@@ -75,7 +75,8 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 		help='reduce LEGO Bubbles pieces while rewarding rings, with ZXing and Apple Vision checks on macOS')
 	parser.add_argument('--profile', choices=anneal.PROFILES, default='balanced',
 		help='aesthetic preferences for --optimize')
-	parser.add_argument('--rounds', type=int, default=6, help='annealing rounds before refinement')
+	parser.add_argument('--rounds', type=int, default=8, help='annealing rounds before refinement')
+	parser.add_argument('--seed', type=int, default=0, help='random seed for repeatable annealing runs')
 	parser.add_argument('--fill-baseplate', action=argparse.BooleanOptionalAction,
 		help='fill the LEGO board by default. Disable for a full four-stud border')
 	args = parser.parse_args()
@@ -138,24 +139,6 @@ def write_new_files(outputs: dict[pathlib.Path, bytes]) -> None:
 
 
 #============================================
-def finish_layout(
-		layout: list[mosaic.Piece], view: bytes, payload: str, box_size: int,
-) -> tuple[list[mosaic.Piece], bytes]:
-	"""Keep merging L shapes until no remaining swap passes both views."""
-	while True:
-		for trial in anneal.corner_swaps(layout):
-			flat = render_output(lego_svg.render_svg(trial), '.png', trial[0].width, box_size, False)
-			if not scan.verified(flat, payload):
-				continue
-			angled = scan.check_angle(trial, payload)
-			if angled is not None:
-				layout, view = trial, angled
-				break
-		else:
-			return layout, view
-
-
-#============================================
 def verify_candidate(
 		qr: segno.QRCode, candidate: list[mosaic.Piece], original: list[mosaic.Piece],
 		payload: str, box_size: int,
@@ -168,7 +151,7 @@ def verify_candidate(
 		if scan.verified(flat, payload):
 			view = scan.check_angle(layout, payload)
 			if view is not None:
-				return finish_layout(layout, view, payload, box_size)
+				return layout, view
 		elif layout is candidate:
 			return None
 		layout = next(recoveries, None)
@@ -187,8 +170,13 @@ def main() -> None:
 			round_start=args.optimize)
 		outputs = {}
 		if args.optimize:
-			for candidate in anneal.candidates(qr, pieces, prefer_rings=True, single_cost=2,
-					rounds=args.rounds, weights=anneal.PROFILES[args.profile]):
+			def readable(layout: list[mosaic.Piece]) -> bool:
+				flat = render_output(lego_svg.render_svg(layout), '.png', size, args.box_size, False)
+				return scan.verified(flat, args.url)
+
+			for candidate in anneal.candidates(qr, pieces, prefer_rings=True, single_cost=3,
+					rounds=args.rounds, weights=anneal.PROFILES[args.profile], random_seed=args.seed,
+					readable=readable):
 				print(f'Checking {len(candidate)} pieces with ZXing and Apple Vision...', flush=True)
 				result = verify_candidate(qr, candidate, pieces, args.url, args.box_size)
 				if result is None:
@@ -199,6 +187,8 @@ def main() -> None:
 				if suffix == '.webp' and not scan.verified(image, args.url):
 					continue
 				outputs[args.output.with_suffix('.angled.webp')] = view
+				score = anneal.layout_cost(layout, 3, anneal.PROFILES[args.profile])
+				print(f'Weighted score ({args.profile}) = {score} (lower is better)')
 				pieces = layout
 				break
 			else:

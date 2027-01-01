@@ -63,12 +63,19 @@ def check_angle(pieces: list[mosaic.Piece], payload: str) -> bytes | None:
 		with model.open('wb') as stream:
 			stream.write(frame.encode())
 			stream.write(lego_ldraw.render_ldraw(pieces, 'qr.ldr'))
-			# Studio's 79393 omits the 48/ prefix on these primitives.
-			if any(piece.part == '79393' for piece in pieces):
-				for name in ('1-12cyli.dat', '1-12edge.dat', '1-12ring39.dat', '1-16ring60.dat'):
+			# Studio omits the 48/ prefix on these high-resolution primitives.
+			parts = {piece.part for piece in pieces}
+			for part, names in (
+					('79393', ('1-12cyli.dat', '1-12edge.dat', '1-12ring39.dat', '1-16ring60.dat')),
+					('65138', ('1-12cylo.dat', '1-48edge.dat', '1-48rin9.dat', '4-4con39.dat'))):
+				if part not in parts:
+					continue
+				for name in names:
 					stream.write(f'\n0 FILE {name}\n'.encode())
 					stream.write((primitives / name).read_bytes())
-		render = subprocess.run([sys.executable, renderer, model, angled], capture_output=True)
+		# POV-Ray otherwise starts a worker for every logical core on every scan.
+		(pathlib.Path(folder) / 'povray.ini').write_text('Work_Threads=4\n', encoding='ascii')
+		render = subprocess.run([sys.executable, renderer, model, angled], cwd=folder, capture_output=True)
 		if render.returncode:
 			raise ValueError('LDraw render failed: ' + render.stderr[-500:].decode(errors='replace'))
 		view = angled.read_bytes()

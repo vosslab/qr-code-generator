@@ -13,6 +13,8 @@ import response_code_lib.lego_catalog as lego_catalog
 LDRAW_PARTS = {'4032': '4032a'}
 
 PARTS = {
+	'24599': ('Brick Round Corner 5 x 5 without Studs', 5, 5),
+	'65138': ('Brick Round 4 x 4 x 2/3 Dome Top with Hole', 4, 4),
 	'3396': ('Tile 2 x 2 with Two Curved Cutouts', 2, 2),
 	'80677': ('Tile Round 2 x 2 Splat with Side Extensions', 2, 2),
 	'27263': ('Tile Modified Facet 2 x 2', 2, 2),
@@ -59,12 +61,12 @@ def render_ldraw(pieces: list[lego_mosaic.Piece], filename: str) -> bytes:
 		size = board.width
 		x = -size * 10 + 10 + piece.x * 20 + (piece.width - 1) * 10
 		z = size * 10 - 10 - piece.y * 20 - (piece.height - 1) * 10
-		if piece.part in ('27925', '79393', '27507', '14719', '27263'):
+		if piece.part in ('27925', '79393', '27507', '24599', '14719', '27263'):
 			# The corner origin is opposite the gap. Larger arcs use the circle center.
-			offset = {'14719': -10, '27263': -10, '27925': 10, '79393': 30, '27507': 40}[piece.part]
+			offset = {'14719': -10, '27263': -10, '27925': 10, '79393': 30, '27507': 40, '24599': 50}[piece.part]
 			x += (offset, -offset, -offset, offset)[piece.turns]
 			z += (-offset, -offset, offset, offset)[piece.turns]
-		if piece.part in ('3396', '80677', '25269', '27925', '79393', '27507', '14719', '27263'):
+		if piece.part in ('3396', '80677', '25269', '27925', '79393', '27507', '24599', '14719', '27263'):
 			turn = (piece.turns + {'14719': -1, '27263': -1, '80677': 2}.get(piece.part, 0)) % 4
 			# The unrotated LDraw part curves toward the lower right in the board view.
 			matrix = ('-1 0 0 0 1 0 0 0 -1', '0 0 -1 0 1 0 1 0 0',
@@ -73,8 +75,9 @@ def render_ldraw(pieces: list[lego_mosaic.Piece], filename: str) -> bytes:
 			matrix = '0 0 1 0 1 0 -1 0 0'
 		else:
 			matrix = '1 0 0 0 1 0 0 0 1'
+		height = {'24599': 24, '65138': 16}.get(piece.part, 8)
 		lines.append(
-			f'1 {lego_catalog.CODES[piece.color]} {x} -8 {z} {matrix} '
+			f'1 {lego_catalog.CODES[piece.color]} {x} -{height} {z} {matrix} '
 			f'{LDRAW_PARTS.get(piece.part, piece.part)}.dat'
 		)
 	lines.append('0 NOFILE')

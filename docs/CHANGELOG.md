@@ -4,8 +4,36 @@
 
 ### Additions and New Features
 
+- Increase half-ring and three-quarter bonuses for all sizes.
+  Reward complete 8 x 8 and 10 x 10 rings with 30 points in the Bubbles
+  profile and 15 points in other profiles.
+- Report the final weighted score for optimized CLI layouts, including
+  any dot recovery after angled scanning.
+- Exchange matching regions between readable layouts of the same encoding
+  and anneal both offspring. Sample local savings across archived parents.
+  Use eight random streams and eight temperatures for local optimization.
+- Refine readable Bubbles layouts with four interleaved temperatures,
+  replica exchanges, regional reconstruction and crossover. Keep a Pareto
+  frontier for parent selection and adapt move frequencies to improvements.
+- Feed both flat decoders into local annealing. Refine the best readable
+  layout with chains of edits and save angled scans for final selection.
+- Move grouped replacements into annealing. Try whole 4 x 4 rings, circles,
+  diagonal pairs and matching corners together. Retain improving group moves
+  for scanning and allow placements over originally empty modules.
+- Export passing layouts without another round of aesthetic swaps.
+- Charge three weighted pieces for each 1 x 1 in local Bubbles optimization.
+- Limit each optimized design to six 1 x 4 tiles (2431) across both
+  orientations, including final merges and scan recovery.
+- Add `--seed` for repeatable searches with different random move sequences.
+- Offer the Lime 4 x 4 dome (65138) and 5 x 5 round corner (24599).
+  Give each 24599 a three-point bonus and leave its inner opening available.
+- Limit POV-Ray to four worker threads per angled scan, and resolve Studio's
+  unqualified dome primitives from its high-resolution library.
+- Give corners and diagonals first choice of overlapping tiles and gradually
+  increase the score cost of repeated 1 x 4 tiles during search and final ranking.
 - Start local Bubbles optimization with one round 1 x 1 tile per dark QR
   module, including finder patterns, when the foreground color supports 98138.
+  Offer a move to assemble editable finder frames in alternating rounds.
 - Score smooth arc joins, isolated singles and unmerged lines and corners
   during local annealing. Add six aesthetic profiles and a configurable
   round count with `--profile` and `--rounds`.

@@ -96,45 +96,73 @@ source source_me.sh && python3 qr_generate.py -u https://niltc.org \
 
 With `--optimize`, the CLI starts with one round 1 x 1 tile (98138) on
 every dark QR module, including the three finder patterns. The optimizer
-builds all larger shapes from these dots. Colors without 98138 retain
+builds all larger shapes from these dots. Every other round tries merging
+the finder dots into frames as the first move. Later moves can still
+change or remove those pieces. Colors without 98138 retain
 the standard packed starting layout.
 
-The CLI defaults to six rounds of simulated annealing, then refines the
-best layout from each round. Add `--rounds 120 --profile flow` for a longer
-search favoring connected curves. A 1 x 1 tile can become a 2 x 2, 3 x 3 or 4 x 4
+The CLI defaults to eight initial rounds and eight refinement rounds shared
+across eight independent random streams. Add `--rounds 120 --profile flow` for a longer
+search favoring connected curves. Change `--seed` from its default of zero to
+explore another sequence of moves for the same QR encoding.
+A 1 x 1 tile can become a 2 x 2, 3 x 3 or 4 x 4
 macaroni (27507 for the largest). The search can combine two diagonal
 singles into a double arrow (3396). A splat (80677) reserves extra space
 for its side extensions. These moves depend on part availability by color.
-Before ranking layouts and after restoring dots, the CLI merges four singles
-in a row or column into a 1 x 4 tile (2431) when available in that color.
+Lime also supports the 4 x 4 dome with a center hole (65138) and the
+two-stud-wide 5 x 5 round corner (24599). Each 24599 earns three bonus
+points. Four form a 10 x 10 ring, with room for parts inside the opening.
+Annealing and dot recovery can merge four singles in a row or column into
+a 1 x 4 tile (2431) when available in that color.
+Each optimized design has a shared stock of six 2431 tiles for both
+orientations. After all six are used, additional runs can remain as dots.
 It skips studs inside curved pieces. This also applies across QR function
 patterns because all four studs stay covered.
 The search can slide, rotate or resize arcs, build partial rings, rearrange
 clusters, or restore groups of dots while changing tiles elsewhere.
-The first round tries straight runs of four singles before overlapping
-L shapes and squares. It points the macaroni opening toward the empty
-corner of an L and tries a round 2 x 2 tile for four singles in a square.
-Later rounds start with mostly random swaps so several changes can work
-together before the search rebuilds groups. As each round cools, it
-increasingly favors merging singles near the changed tiles.
-The search can remove tiles freely, even if the QR becomes
-unreadable. It keeps candidates in memory for decoding after the search.
+Group moves pack multiple disjoint 2 x 2 circles, diagonal pairs and
+corners together. The search also trades smaller parts for a complete
+4 x 4 ring in one move. The macaroni opening faces the empty corner of
+an L. Other rounds try a Lime facet (27263) or a corner (14719) in
+supported non-Lime colors. Placement can extend over empty modules.
+The search tries chains of edits, including deletions, before checking
+the best result of each chain with ZXing and Apple Vision. Intermediate
+states can be unreadable. A failed scan leaves the current replica unchanged.
+Each worker alternates between eight replicas and attempts exchanges between
+neighboring temperatures. Hot replicas can accept larger setbacks.
+
+The search keeps readable layouts that offer trade-offs in weighted score,
+piece count, singles, complete rings, large pieces and part variety.
+It can transplant a region from one of these layouts or rebuild around a
+new part, then merge local singles before testing the whole change.
+Methods that improve their replica get more attempts. Every method remains
+eligible. The search remembers previously checked layouts to avoid repeat scans.
+
+Every four refinement rounds the optimizer tries a reciprocal crossover
+within the same QR encoding. It samples regions from readable parents,
+including layouts with poor overall scores. Most exchanges favor weighted
+piece savings in either direction. Others use a random region. Shapes include
+8 x 8 blocks, other rectangles, straight cuts, quadrants, disks and pairs
+of blocks. Each child receives whole pieces and restores exposed boundary
+studs with original dots. Both children get further annealing before scanning.
 The baseplate stays fixed. Local optimization can change any part of the
 symbol, including finder, timing and alignment patterns. Choose a color such as Lime that
-supports the bubble parts. The CLI counts each 1 x 1 tile as two points and
+supports the bubble parts. The CLI counts each 1 x 1 tile as three points and
 each other piece as one. The default `balanced` profile adds two points per
 single with no orthogonal neighbor, five per unobstructed L of three singles
-and eight per run of four singles. It subtracts two points each time two
+and one per run of four singles. It subtracts two points each time two
 macaroni ends meet smoothly, even if the curve reverses direction.
 Overlapping patterns count separately. These weights guide the search and
-never prevent a move.
+never prevent a move. The first two 1 x 4 tiles cost one point each.
+The next pair costs two points each and the last pair costs three each.
+Four singles cost twelve.
 
 | Profile | Change from balanced |
 | --- | --- |
 | `flow` | Subtract five points per smooth join |
 | `bubbles` | Double the ring bonuses |
 | `minimalist` | Add four per isolated single and subtract one per join |
-| `geometric` | Add twelve per unmerged run and subtract two per double arrow |
+| `geometric` | Add two per unmerged run and subtract two per double arrow |
 | `organic` | Subtract three per join and two per splat |
 
 The following ring bonuses apply in addition to the smooth join reward.
@@ -143,24 +171,23 @@ with a shared center count together. A single arc earns no bonus.
 
 | Ring | Half | Three quarters | Complete |
 | --- | ---: | ---: | ---: |
-| 8 x 8 | 2 | 4 | 10 |
-| 6 x 6 | 2 | 4 | 10 |
-| 4 x 4 | 1 | 2 | 5 |
+| 10 x 10 | 4 | 8 | 15 |
+| 8 x 8 | 4 | 8 | 15 |
+| 6 x 6 | 3 | 6 | 10 |
+| 4 x 4 | 2 | 3 | 5 |
 
 The CLI tries the lowest score first and breaks ties by fewer actual pieces.
-The starting layout with straight runs merged remains a fallback. The parts list reports real
+It prints the final weighted score after scan recovery, including one point
+for the baseplate. Compare scores using the same profile.
+The starting layout remains a fallback. The parts list reports real
 quantities. GitHub Pages scores by piece count alone.
 
-ZXing and Apple Vision must both recover the exact text from a flat PNG at
+POV-Ray uses four worker threads per angled render. ZXing and Apple Vision
+must both recover the exact text from a flat PNG at
 the chosen box size before the CLI renders an angled LDraw view. If either
 reader fails on the angle, the CLI restores missing 1 x 1 tiles on free
 studs and checks both views again. It tries one tile first, then two, four
-and so on. Once both views pass, the CLI tries replacing each remaining
-unobstructed L of three singles with one macaroni. Its opening faces
-the missing stud in each of the four orientations. If that fails, the CLI
-tries a Lime facet (27263) or a corner (14719) in supported non-Lime colors.
-It rechecks both views
-after each swap and stops when no further individual swap passes.
+and so on. Once both views pass, the CLI exports the layout as checked.
 WebP exports also have to pass both readers.
 The CLI saves the passing render as `.angled.webp` alongside the usual files.
 If all layouts fail, it writes nothing. Test the build with your phone, as
