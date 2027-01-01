@@ -110,7 +110,7 @@ macaroni (27507 for the largest). The search can combine two diagonal
 singles into a double arrow (3396). A splat (80677) reserves extra space
 for its side extensions. These moves depend on part availability by color.
 Lime also supports the 4 x 4 dome with a center hole (65138) and the
-two-stud-wide 5 x 5 round corner (24599). Each 24599 earns three bonus
+two-stud-wide 5 x 5 round corner (24599). Each 24599 earns two bonus
 points. Four form a 10 x 10 ring, with room for parts inside the opening.
 Annealing and dot recovery can merge four singles in a row or column into
 a 1 x 4 tile (2431) when available in that color.
@@ -147,21 +147,59 @@ of blocks. Each child receives whole pieces and restores exposed boundary
 studs with original dots. Both children get further annealing before scanning.
 The baseplate stays fixed. Local optimization can change any part of the
 symbol, including finder, timing and alignment patterns. Choose a color such as Lime that
-supports the bubble parts. The CLI counts each 1 x 1 tile as three points and
-each other piece as one. The default `balanced` profile adds two points per
-single with no orthogonal neighbor, five per unobstructed L of three singles
+supports the bubble parts. The CLI charges two points per 1 x 1 tile plus
+one for each other 1 x 1 in its eight neighboring studs, including diagonals.
+An isolated single costs two, a neighboring pair costs six and four singles
+in a 2 x 2 square cost twenty. Larger parts start at one point and do not
+add to the neighbor count.
+The default `balanced` profile adds five per unobstructed L of three singles
 and one per run of four singles. It subtracts two points each time two
 macaroni ends meet smoothly, even if the curve reverses direction.
 Overlapping patterns count separately. These weights guide the search and
 never prevent a move. The first two 1 x 4 tiles cost one point each.
 The next pair costs two points each and the last pair costs three each.
-Four singles cost twelve.
+
+All profiles charge two extra points for a macaroni with neither end
+connected. A connected path of two, three, four, five or at least six arcs
+earns 4, 9, 16, 25 or 36 points respectively. Closed paths also earn
+their ring bonus. Using at least three sizes of connected arcs across
+the board earns another 10 points. The first dome (65138) earns eight
+points. Each additional quadrant containing the center of a dome or
+a connected arc of size 3 x 3 or larger earns two points.
+
+Matching pieces reflected across the board horizontally, vertically or
+diagonally, or related by a half turn, earn a distance bonus. Their centers
+must be separated by at least a quarter of the board width in either axis.
+A pair of round 2 x 2 tiles earns two points. A pair of domes or matching
+connected macaroni arcs earns four. Arc orientations must match the
+transformation. A pair earns its bonus once even if several axes match.
+
+All profiles also subtract five composition bonuses. Round 2 x 2 tiles,
+domes and complete macaroni rings count as circles. A focal circle is a
+dome or a complete ring. Its border is the one-stud strip around its
+bounding square, clipped to the board. Overlapping borders count once.
+
+| Bonus | Points earned |
+| --- | --- |
+| Visual hierarchy | Diameter of the largest focal circle when a small circle or isolated single is present |
+| Negative space | Up to eight, proportional to the fraction of border studs with empty centers |
+| Rhythm | Two per evenly spaced triple of equal circles in a row, column or diagonal, up to ten |
+| Scale contrast | Two per isolated single or small circle touching a border, up to eight |
+| Balance | Eight times the ratio of smallest to largest quadrant total, using circle diameters |
+
+Fractional points round down. A board without circles earns no balance bonus.
+These measurements affect ranking only. Decoding still requires both readers.
+
+For facets and double arrows separately, every 32 pairs of the same part
+anywhere on the board add one point. Matching orientations placed directly
+side by side or stacked edge to edge add one point per pair.
+These adjustments are soft preferences. Earlier scores use different weights.
 
 | Profile | Change from balanced |
 | --- | --- |
 | `flow` | Subtract five points per smooth join |
 | `bubbles` | Double the ring bonuses |
-| `minimalist` | Add four per isolated single and subtract one per join |
+| `minimalist` | Subtract one per join |
 | `geometric` | Add two per unmerged run and subtract two per double arrow |
 | `organic` | Subtract three per join and two per splat |
 

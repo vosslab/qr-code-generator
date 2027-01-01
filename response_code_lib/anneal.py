@@ -1,6 +1,7 @@
 """Search LEGO Bubbles layouts by exchanging whole tiles."""
 
 import math
+import functools
 import dataclasses
 import random
 import itertools
@@ -17,6 +18,8 @@ import response_code_lib.lego_mosaic as mosaic
 # Index each diameter's bonuses by the number of quarter arcs present.
 MACARONI = ('27925', '79393', '27507', '24599')
 MAX_BARS = 6
+SINGLE_COST = 2
+PATH_BONUS = (0, 0, 4, 9, 16, 25, 36)
 RING_BONUSES = {10: (0, 0, 4, 8, 15), 8: (0, 0, 4, 8, 15), 6: (0, 0, 3, 6, 10), 4: (0, 0, 2, 3, 5)}
 
 
@@ -24,20 +27,19 @@ RING_BONUSES = {10: (0, 0, 4, 8, 15), 8: (0, 0, 4, 8, 15), 6: (0, 0, 3, 6, 10), 
 class Weights:
 	"""Soft preferences in weighted piece units."""
 	join: int = 2
-	isolated: int = 2
 	corner: int = 5
 	line: int = 1
 	ring: int = 1
 	arrow: int = 0
 	splat: int = 0
-	large_corner: int = 3
+	large_corner: int = 2
 
 
 PROFILES = {
 	'balanced': Weights(),
 	'flow': Weights(join=5),
 	'bubbles': Weights(ring=2),
-	'minimalist': Weights(isolated=4, join=1),
+	'minimalist': Weights(join=1),
 	'geometric': Weights(arrow=2, line=2),
 	'organic': Weights(join=3, splat=2),
 }
@@ -75,18 +77,162 @@ def features(piece: mosaic.Piece, stride: int) -> tuple[int, int, int, int]:
 #============================================
 def pattern_cost(state: tuple[int, int, int, int], stride: int, weights: Weights) -> int:
 	"""Count local patterns in parallel. Each row has a blank bit to prevent wraparound."""
-	singles, blocked, visible, ends = state
+	singles, blocked, _, ends = state
 	dots = singles & ~blocked
-	neighbors = (visible << 1) | (visible >> 1) | (visible << stride) | (visible >> stride)
-	isolated = (singles & ~neighbors).bit_count()
+	# Count each pair once, then charge one point to each of its two singles.
+	adjacent = sum((singles & (singles >> shift)).bit_count()
+		for shift in (1, stride - 1, stride, stride + 1))
 	pair = dots & (dots >> 1)
 	column = dots & (dots >> stride)
 	lines = (pair & (pair >> 2)).bit_count() + (column & (column >> (2 * stride))).bit_count()
 	# One row of two and one row of exactly one, with the fourth cell free.
 	one = (dots ^ (dots >> 1)) & ~(blocked | (blocked >> 1))
 	corners = ((pair & (one >> stride)) | (one & (pair >> stride))).bit_count()
-	return (weights.isolated * isolated + weights.corner * corners + weights.line * lines
+	return (2 * adjacent + weights.corner * corners + weights.line * lines
 		+ weights.join * (ends.bit_count() // 2))
+
+
+#============================================
+def symmetry_bonus(pieces: list[mosaic.Piece], side: int) -> int:
+	"""Reward distant counterparts across board axes, diagonals or a half turn."""
+	seen = set()
+	bonus = 0
+	for piece in pieces:
+		x, y = piece.x, piece.y
+		mx, my = side - piece.width - x, side - piece.height - y
+		arc = piece.part in MACARONI
+		t = piece.turns if arc else 0
+		# A pair on an axis can match more than one transformation.
+		matches = {(mx, y, t ^ 1), (x, my, t ^ 3), (mx, my, t ^ 2),
+			(y, x, -t % 4), (my, mx, (2 - t) % 4)}
+		if not arc:
+			matches = {(u, v, 0) for u, v, _ in matches}
+		for u, v, turn in matches:
+			if (piece.part, u, v, turn) in seen and 4 * max(abs(x - u), abs(y - v)) >= side:
+				bonus += 2 if piece.part == '15535' else 4
+		seen.add((piece.part, x, y, t))
+	return bonus
+
+
+#============================================
+def landmarks(pieces: collections.abc.Iterable[mosaic.Piece]) -> tuple:
+	"""Represent round tiles, domes and completed rings by center and diameter."""
+	circles = []
+	arcs = collections.Counter()
+	for p in pieces:
+		if p.part in ('15535', '65138'):
+			circles.append((p.x + p.width // 2, p.y + p.height // 2, p.width))
+		elif p.part in MACARONI:
+			arcs[(*arc_center(p), 2 * p.width)] += 1
+	return tuple(circles) + tuple(key for key, count in arcs.items() if count == 4)
+
+
+#============================================
+@functools.lru_cache(maxsize=4096)
+def circle_border(x: int, y: int, diameter: int, stride: int) -> int:
+	"""Mask the one-stud border outside the bounding square, clipped to the board."""
+	r = diameter // 2
+	return sum(1 << (row * stride + col)
+		for row in range(max(0, y - r - 1), min(stride - 1, y + r + 1))
+		for col in range(max(0, x - r - 1), min(stride - 1, x + r + 1))
+		if not (x - r <= col < x + r and y - r <= row < y + r))
+
+
+#============================================
+def visual_bonuses(state: tuple, stride: int, circles: tuple) -> dict[str, int]:
+	"""Bound each reward so a single repeated motif cannot dominate the score."""
+	singles, _, visible, _ = state
+	side = stride - 1
+	quadrants = [0] * 4
+	# Double the row pitch so a diagonal shift cannot wrap onto the next row.
+	pitch = 2 * stride
+	centers = {}
+	rhythm = 0
+	small = border = largest = 0
+	for x, y, diameter in circles:
+		quadrants[(2 * x >= side) + 2 * (2 * y >= side)] += diameter
+		if diameter == 2:
+			small |= 1 << ((y - 1) * stride + x - 1)
+		else:
+			largest = max(largest, diameter)
+			border |= circle_border(x, y, diameter, stride)
+		centers[diameter] = centers.get(diameter, 0) | (1 << (y * pitch + x))
+	for diameter, bits in centers.items():
+		if bits.bit_count() < 3:
+			continue
+		for direction in (1, pitch, pitch - 1, pitch + 1):
+			for d in range(diameter, side // 2 + 1):
+				pairs = bits & (bits >> (direction * d))
+				if pairs:
+					rhythm += (pairs & (pairs >> (direction * d))).bit_count()
+	neighbors = 0
+	for shift in (1, stride - 1, stride, stride + 1):
+		neighbors |= (singles << shift) | (singles >> shift)
+	isolated = singles & ~neighbors
+	touching = border | (border >> 1)
+	contrast = (border & isolated).bit_count() + (small & (touching | (touching >> stride))).bit_count()
+	return {
+		'hierarchy': largest if small or isolated else 0,
+		'space': 8 * (border & ~visible).bit_count() // max(1, border.bit_count()),
+		'rhythm': min(10, 2 * rhythm),
+		'contrast': min(8, 2 * contrast),
+		'balance': 8 * min(quadrants) // max(1, max(quadrants)),
+	}
+
+
+#============================================
+def composition_cost(parts: collections.abc.Iterable[tuple[mosaic.Piece, int]], stride: int, unmatched: int) -> int:
+	"""Score whole connected curves, size variety and repeated motifs."""
+	paths = {}
+	seen = set()
+	zones = set()
+	repeated = collections.Counter()
+	anchors = set()
+	curves = []
+	cost = 0
+	for piece, ends in parts:
+		part = piece.part
+		# An isolated arc has both ends in the layout's unmatched endpoint mask.
+		if ends and ends & unmatched == ends:
+			cost += 2
+			continue
+		seen.add(part)
+		if ends or part in ('15535', '65138'):
+			curves.append(piece)
+		if ends:
+			# Index open paths by both ends. Replace their bonuses as paths join.
+			left = ends & -ends
+			right = ends ^ left
+			size = 1
+			if left in paths:
+				left, count = paths.pop(left)
+				del paths[left]
+				cost += PATH_BONUS[min(6, count)]
+				size += count
+			if right in paths:
+				right, count = paths.pop(right)
+				del paths[right]
+				cost += PATH_BONUS[min(6, count)]
+				size += count
+			if left != right:
+				paths[left] = (right, size)
+				paths[right] = (left, size)
+			cost -= PATH_BONUS[min(6, size)]
+		if part == '65138' or (ends and piece.width >= 3):
+			zones.add(((2 * piece.x + piece.width) // (stride - 1),
+				(2 * piece.y + piece.height) // (stride - 1)))
+		if part in ('27263', '3396'):
+			repeated[part] += 1
+			anchors.add((part, piece.turns, piece.x, piece.y))
+	for part, turn, x, y in anchors:
+		cost += ((part, turn, x + 2, y) in anchors) + ((part, turn, x, y + 2) in anchors)
+	cost += sum(n * (n - 1) // 64 for n in repeated.values())
+	if '65138' in seen:
+		cost -= 8
+	if len(seen.intersection(MACARONI)) >= 3:
+		cost -= 10
+	cost -= 2 * max(0, len(zones) - 1)
+	return cost - symmetry_bonus(curves, stride - 1)
 
 
 #============================================
@@ -351,6 +497,8 @@ def layout_cost(layout: list[mosaic.Piece], single_cost: int, weights: Weights) 
 	state = toggle_features((0, 0, 0, 0), (features(p, stride) for p in layout[1:]))
 	cost = sum(piece_cost(p, single_cost, weights) for p in layout)
 	cost += bar_penalty(sum(p.part == '2431' for p in layout))
+	cost += composition_cost(((p, features(p, stride)[3]) for p in layout[1:]), stride, state[3])
+	cost -= sum(visual_bonuses(state, stride, landmarks(layout)).values())
 	arcs = collections.Counter((2 * p.width, arc_center(p)) for p in layout if p.part in MACARONI)
 	bonus = sum(RING_BONUSES[d][n] for (d, center), n in arcs.items())
 	return cost + pattern_cost(state, stride, weights) - weights.ring * bonus
@@ -480,11 +628,14 @@ def recoveries(
 #============================================
 def candidates(
 		qr: segno.QRCode, pieces: list[mosaic.Piece],
-		*, prefer_rings: bool = False, single_cost: int = 1, rounds: int = 6,
+		*, prefer_rings: bool = False, single_cost: int | None = None, rounds: int = 6,
 		weights: Weights = PROFILES['balanced'], random_seed: int = 0,
 		readable: collections.abc.Callable[[list[mosaic.Piece]], bool] | None = None,
+		refinement_rounds: int | None = None,
 ) -> list[list[mosaic.Piece]]:
 	"""Anneal whole-piece edits. The browser uses only the original tile toggles."""
+	if single_cost is None:
+		single_cost = SINGLE_COST if prefer_rings else 1
 	start = (pieces[0].width - len(qr.matrix)) // 2
 	words = mosaic.data_words(qr)
 	dark = {(y, x) for y, row in enumerate(qr.matrix) for x, bit in enumerate(row) if bit}
@@ -575,6 +726,8 @@ def candidates(
 			original_patches.append(patch)
 	squares = list(dict.fromkeys((y, x) for y, x, part in anchored if part in ('15535', '27925', '3396')))
 	bars = {i for i, tile in enumerate(tiles) if tile.part == '2431'}
+	motifs = {i: (tiles[i], mask[3]) for i, mask in enumerate(masks)
+		if mask[3] or tiles[i].part in ('27263', '3396', '65138', '15535')}
 	# Give large parts a chance before smaller merges consume the dense patches.
 	large = [i for i, tile in enumerate(tiles) if tile.part in ('24599', '65138', '27507')]
 	small_rings = [patch for patch in full_rings if tiles[patch[0]].part == '27925']
@@ -586,7 +739,8 @@ def candidates(
 	seeds = []
 	population = hybrid.Population(rng, finalists, tiles, rings)
 	checked = set()
-	work = collections.deque((i, None) for i in range(rounds * (2 if patches else 1)))
+	refinements = rounds if refinement_rounds is None else refinement_rounds
+	work = collections.deque((i, None) for i in range(rounds + (refinements if patches else 0)))
 	while work:
 		index, child = work.popleft()
 		explore = index >= rounds
@@ -605,7 +759,7 @@ def candidates(
 					target = (first + offset) % len(streams)
 					work.appendleft((index, (target, parent, move)))
 		elif explore:
-			seed = seeds[index - rounds]
+			seed = seeds[(index - rounds) % len(seeds)]
 		elif readable:
 			slot = index % len(streams)
 		if readable:
@@ -620,6 +774,10 @@ def candidates(
 			bar_count = len(bars & active)
 			state = toggle_features((0, 0, 0, 0), (masks[i] for i in seed))
 			penalty = pattern_cost(state, stride, weights)
+			design = {i for i in seed if i in motifs}
+			composition = composition_cost(map(motifs.__getitem__, design), stride, state[3])
+			circles = landmarks(tiles[i] for i in design)
+			visual = sum(visual_bonuses(state, stride, circles).values())
 		best = seed
 		next_snapshot = 1
 		arcs = collections.Counter(rings[i] for i in seed if i in rings)
@@ -636,7 +794,9 @@ def candidates(
 		if child:
 			remaining += 1
 		for step in range(steps):
-			progress = (index % rounds + step / steps) / rounds if readable else step / steps
+			progress = step / steps
+			if readable:
+				progress = (index - rounds + progress) / refinements if explore else (index + progress) / rounds
 			cooling = .02 ** progress
 			match = None
 			# Give disruptive moves time to interact before greedily rebuilding groups.
@@ -698,6 +858,15 @@ def candidates(
 				trial = toggle_features(state, (masks[i] for i in add | drop))
 				trial_penalty = pattern_cost(trial, stride, weights)
 				improvement += penalty - trial_penalty
+				trial_design = (design - drop) | {i for i in add if i in motifs}
+				trial_composition = composition
+				trial_circles = circles
+				if trial_design != design:
+					trial_composition = composition_cost(map(motifs.__getitem__, trial_design), stride, trial[3])
+					improvement += composition - trial_composition
+					trial_circles = landmarks(tiles[i] for i in trial_design)
+				trial_visual = sum(visual_bonuses(trial, stride, trial_circles).values())
+				improvement += trial_visual - visual
 			temperature = (0.6 if explore else 2.0) * cooling
 			if method:
 				temperature = heat
@@ -710,6 +879,8 @@ def candidates(
 			if prefer_rings:
 				bar_count = trial_bars
 				state, penalty = trial, trial_penalty
+				design, composition = trial_design, trial_composition
+				circles, visual = trial_circles, trial_visual
 			arcs.update(delta)
 			active.difference_update(drop)
 			active.update(add)

@@ -174,7 +174,7 @@ def main() -> None:
 				flat = render_output(lego_svg.render_svg(layout), '.png', size, args.box_size, False)
 				return scan.verified(flat, args.url)
 
-			for candidate in anneal.candidates(qr, pieces, prefer_rings=True, single_cost=3,
+			for candidate in anneal.candidates(qr, pieces, prefer_rings=True,
 					rounds=args.rounds, weights=anneal.PROFILES[args.profile], random_seed=args.seed,
 					readable=readable):
 				print(f'Checking {len(candidate)} pieces with ZXing and Apple Vision...', flush=True)
@@ -187,7 +187,7 @@ def main() -> None:
 				if suffix == '.webp' and not scan.verified(image, args.url):
 					continue
 				outputs[args.output.with_suffix('.angled.webp')] = view
-				score = anneal.layout_cost(layout, 3, anneal.PROFILES[args.profile])
+				score = anneal.layout_cost(layout, anneal.SINGLE_COST, anneal.PROFILES[args.profile])
 				print(f'Weighted score ({args.profile}) = {score} (lower is better)')
 				pieces = layout
 				break

@@ -84,6 +84,32 @@ def test_restore_missing_data_tile() -> None:
 
 
 #============================================
+def test_distant_symmetry() -> None:
+	"""Count a distant pair once, and require matching curve orientations."""
+	a = lego_mosaic.Piece('15535', 'Lime', 4, 4, 2, 2)
+	b = lego_mosaic.Piece('15535', 'Lime', 26, 26, 2, 2)
+	assert anneal.symmetry_bonus([a, b], 32) == 2
+	left = lego_mosaic.Piece('27925', 'Lime', 4, 7, 2, 2, 0)
+	right = lego_mosaic.Piece('27925', 'Lime', 26, 7, 2, 2, 1)
+	wrong = lego_mosaic.Piece('27925', 'Lime', 26, 7, 2, 2, 0)
+	assert anneal.symmetry_bonus([left, right], 32) == 4
+	assert anneal.symmetry_bonus([left, wrong], 32) == 0
+	parts = [(p, anneal.features(p, 33)[3]) for p in (left, right)]
+	assert anneal.composition_cost(parts, 33, parts[0][1] | parts[1][1]) == 4
+
+
+#============================================
+def test_visual_bonuses() -> None:
+	"""A prominent circle with space, contrasting detail and repeated smaller circles."""
+	circles = ((8, 8, 4), (11, 8, 2), (17, 8, 2), (23, 8, 2), (8, 24, 2), (24, 24, 2))
+	clear = anneal.visual_bonuses((0, 0, 0, 0), 33, circles)
+	assert all(value > 0 for value in clear.values())
+	crowded = anneal.visual_bonuses((0, 0, anneal.circle_border(8, 8, 4, 33), 0), 33, circles)
+	assert crowded['space'] < clear['space']
+	assert anneal.visual_bonuses((0, 0, 0, 0), 33, circles[:3])['rhythm'] == 0
+
+
+#============================================
 def test_aesthetic_preferences() -> None:
 	"""A smooth reverse curve earns a join even when its arcs have different centers."""
 	weights = anneal.PROFILES['balanced']
@@ -96,8 +122,31 @@ def test_aesthetic_preferences() -> None:
 	right = lego_mosaic.Piece('27925', 'Lime', 2, 0, 2, 2, 2)
 	gap = lego_mosaic.Piece('27925', 'Lime', 3, 0, 2, 2, 2)
 	assert penalty([left, right]) < penalty([left, gap])
+
+	def composition(pieces: list[lego_mosaic.Piece]) -> int:
+		state = anneal.toggle_features((0, 0, 0, 0), (anneal.features(p, 33) for p in pieces))
+		return anneal.composition_cost(((p, anneal.features(p, 33)[3]) for p in pieces), 33, state[3])
+
+	assert composition([left, right]) == -4
+	assert composition([left, gap]) == 4
+	large = [lego_mosaic.Piece(part, 'Lime', x, y, size, size)
+		for part, x, y, size in [('79393', 1, 1, 3), ('27507', 20, 1, 4), ('24599', 1, 20, 5)]]
+	assert composition(large) == 6
+	assert composition(large + [lego_mosaic.Piece('65138', 'Lime', 20, 20, 4, 4)]) == -2
+	ring = [lego_mosaic.Piece('27925', 'Lime', x, y, 2, 2, i)
+		for i, (x, y) in enumerate(((0, 0), (2, 0), (2, 2), (0, 2)))]
+	assert composition(ring) == -16
+	assert composition([ring[i] for i in (0, 2, 1, 3)]) == -16
 	dots = [lego_mosaic.Piece('98138', 'Lime', x, 0, 1, 1) for x in range(4)]
-	assert penalty(dots[:1]) > penalty(dots[:2])
+	diagonal = lego_mosaic.Piece('98138', 'Lime', 1, 1, 1, 1)
+	board = lego_mosaic.Piece('3811', 'Green', 0, 0, 32, 32)
+	def singles_cost(tiles: list[lego_mosaic.Piece]) -> int:
+		return anneal.layout_cost([board] + tiles, anneal.SINGLE_COST, weights) - 1
+
+	assert singles_cost(dots[:1]) == 2
+	assert singles_cost([dots[0], diagonal]) == singles_cost(dots[:2]) == 6
+	assert singles_cost(dots[:2] + [diagonal, lego_mosaic.Piece('98138', 'Lime', 0, 1, 1, 1)]) == 20
+	assert penalty([dots[0], left]) == penalty([left])
 	assert penalty(dots) > penalty(dots[:3])
 	assert penalty(dots[:2] + [lego_mosaic.Piece('98138', 'Lime', 0, 1, 1, 1)]) > penalty(dots[:3])
 
@@ -112,7 +161,7 @@ def test_scan_guided_refinement() -> None:
 		checked.append(layout)
 		return len(checked) == 1
 
-	layouts = anneal.candidates(qr, pieces, prefer_rings=True, single_cost=3, readable=readable)
+	layouts = anneal.candidates(qr, pieces, prefer_rings=True, readable=readable)
 	assert len(checked) > 1
 	assert layouts == [checked[0], pieces]
 
@@ -134,8 +183,9 @@ def test_ring_scored_finalists(guided: bool) -> None:
 		checked.add(key)
 		return True
 
-	layouts = anneal.candidates(qr, pieces, prefer_rings=True, single_cost=3,
-		rounds=120 if guided else 6, readable=readable if guided else None)
+	layouts = anneal.candidates(qr, pieces, prefer_rings=True,
+		rounds=120 if guided else 6, refinement_rounds=240 if guided else None,
+		readable=readable if guided else None)
 	ranks = []
 	for layout in layouts:
 		assert layout[0] == pieces[0]
@@ -155,14 +205,17 @@ def test_ring_scored_finalists(guided: bool) -> None:
 				y = tile.y + tile.height * (tile.turns in (0, 1))
 				rings[2 * tile.width, x, y] += 1
 		bonus = sum(anneal.RING_BONUSES[size][count] for (size, x, y), count in rings.items())
-		cost = sum(3 if p.width == p.height == 1 else 1 for p in layout)
+		cost = sum(2 if p.width == p.height == 1 else 1 for p in layout)
 		cost += anneal.bar_penalty(sum(p.part == '2431' for p in layout))
 		stride = layout[0].width + 1
 		state = anneal.toggle_features((0, 0, 0, 0), (anneal.features(p, stride) for p in layout[1:]))
 		weights = anneal.PROFILES['balanced']
 		cost -= weights.large_corner * sum(p.part == '24599' for p in layout)
 		cost += anneal.pattern_cost(state, stride, weights) - weights.join * sum(rings.values())
+		parts = ((p, anneal.features(p, stride)[3]) for p in layout[1:])
+		cost += anneal.composition_cost(parts, stride, state[3])
+		cost -= sum(anneal.visual_bonuses(state, stride, anneal.landmarks(layout)).values())
 		ranks.append((cost - bonus, len(layout)))
-		assert anneal.layout_cost(layout, 3, weights) == cost - bonus
+		assert anneal.layout_cost(layout, anneal.SINGLE_COST, weights) == cost - bonus
 	assert ranks == sorted(ranks)
 	assert ranks[0] < ranks[-1]

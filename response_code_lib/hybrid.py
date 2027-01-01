@@ -18,7 +18,7 @@ def dominates(a: tuple, b: tuple) -> bool:
 class Population:
 	"""Keep readable trade-offs for crossover and swap neighboring temperatures."""
 
-	def __init__(self, rng: random.Random, scores: dict, tiles: list, rings: dict):
+	def __init__(self, rng: random.Random, scores: dict, tiles: list, rings: dict) -> None:
 		self.rng = rng
 		self.scores = scores
 		self.tiles = tiles

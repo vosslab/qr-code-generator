@@ -4,6 +4,22 @@
 
 ### Additions and New Features
 
+- Score visual hierarchy, open space, rhythm, scale contrast and quadrant
+  balance during local annealing and final ranking.
+- Reward matching connected arcs, domes and circles across the board's
+  reflection axes and under half turns.
+- Charge two points per single plus one per neighboring single in all
+  eight directions. Replace the former isolation and cluster adjustments.
+- Allow scan-guided searches to budget refinement rounds separately from
+  initial rounds. Set F uses 240 initial and 480 refinement rounds per encoding.
+- Reward longer macaroni chains and charge two extra points for isolated
+  arcs. Remove first-arc bonuses, reduce the 24599 preference to two points
+  and count only connected arcs toward size and distribution rewards.
+- Reward continuous curves, new large parts, varied arc sizes and spread
+  across quadrants. Penalize dense singles and repetitive facets and arrows.
+- Give isolated 1 x 1 tiles a one-point bonus in every local profile,
+  reducing their individual cost from three points to two.
+- Add the missing return annotation to the hybrid population constructor.
 - Increase half-ring and three-quarter bonuses for all sizes.
   Reward complete 8 x 8 and 10 x 10 rings with 30 points in the Bubbles
   profile and 15 points in other profiles.
