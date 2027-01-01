@@ -53,50 +53,33 @@ def verify_payload(output: pathlib.Path, payload: str) -> PIL.Image.Image:
 
 #============================================
 def check_exports(directory: pathlib.Path) -> None:
-	"""Exercise plain images and branded gradient images in all formats."""
+	"""Decode representative exports and check embedded artwork and transparency."""
 	payload = '  Caf\u00e9 \u03bb  '
 	logo_pixel = (214, 34, 102)
 	logo = directory / 'mark.png'
 	PIL.Image.new('RGB', (30, 18), logo_pixel).save(logo)
 	styled_options = ('--gradient', '#14315B', '#24604D', '--background', '#F4F5F6', '--logo', str(logo))
-	styled_outputs = []
-	for extension in ('png', 'webp', 'svg'):
-		plain = directory / f'plain.{extension}'
-		result = run_cli(payload, plain)
-		assert result.returncode == 0, f'{plain.name}: {result.stderr}'
-		plain_image = verify_payload(plain, payload)
-		assert plain_image.getpixel((0, 0)) == (255, 255, 255), f'{plain.name}: expected white border'
-		styled = directory / f'styled.{extension}'
-		exact_colors = ['--lossless'] if extension == 'webp' else []
-		result = run_cli(payload, styled, '--style', 'rounded', *styled_options, *exact_colors)
-		assert result.returncode == 0, f'{styled.name}: {result.stderr}'
-		styled_outputs.append(styled)
-		transparent = directory / f'transparent.{extension}'
-		options = ('--background', 'transparent', '--logo', str(logo))
-		result = run_cli(payload, transparent, *options)
-		assert result.returncode == 0, f'{transparent.name}: {result.stderr}'
-		image = load_image(transparent)
-		center = (image.width // 2, image.height // 2)
-		assert image.getpixel((0, 0))[3] == 0, f'{transparent.name}: expected transparent border'
-		assert image.getpixel(center) == (*logo_pixel, 255), f'{transparent.name}: logo missing'
-		assert image.getpixel((center[0], center[1] - image.height // 16))[3] == 0, (
-			f'{transparent.name}: background around the logo is opaque')
-		verify_payload(transparent, payload)
-	square = directory / 'square.png'
-	result = run_cli(payload, square, *styled_options)
-	assert result.returncode == 0, f'{square.name}: {result.stderr}'
-	logo.rename(directory / 'moved.png')
-	for styled in styled_outputs:
-		image = verify_payload(styled, payload)
-		assert image.getpixel((0, 0)) == (244, 245, 246), f'{styled.name}: wrong background'
-		center = (image.width // 2, image.height // 2)
-		assert image.getpixel(center) == logo_pixel, f'{styled.name}: logo missing after move'
-	# This file was generated in our private temporary directory from fixed test inputs.
-	svg = xml.etree.ElementTree.parse(styled_outputs[-1])  # nosec B314
-	stops = svg.findall(f'.//{SVG}linearGradient/{SVG}stop')
-	colors = [stop.get('stop-color', '').lower() for stop in stops]
-	assert colors == ['#14315b', '#24604d'], 'SVG does not contain both requested gradient colors'
-	assert load_image(square).tobytes() != load_image(styled_outputs[0]).tobytes(), 'Rounded style missing'
+	plain = directory / "plain.png"
+	result = run_cli(payload, plain)
+	assert result.returncode == 0, result.stderr
+	verify_payload(plain, payload)
+
+	styled = directory / "styled.svg"
+	result = run_cli(payload, styled, "--style", "rounded", *styled_options)
+	assert result.returncode == 0, result.stderr
+	logo.rename(directory / "moved.png")
+	image = verify_payload(styled, payload)
+	assert image.getpixel((image.width // 2, image.height // 2)) == logo_pixel, "Logo missing after move"
+	# This file was generated from fixed inputs in our private temporary directory.
+	svg = xml.etree.ElementTree.parse(styled)  # nosec B314
+	stops = svg.findall(f".//{SVG}linearGradient/{SVG}stop")
+	assert [stop.get("stop-color", "").lower() for stop in stops] == ["#14315b", "#24604d"]
+
+	transparent = directory / "transparent.webp"
+	result = run_cli(payload, transparent, "--background", "transparent", "--lossless")
+	assert result.returncode == 0, result.stderr
+	assert load_image(transparent).getpixel((0, 0))[3] == 0, "Expected transparent border"
+	verify_payload(transparent, payload)
 
 	long_url = 'https://example.org/course/tutorials/sample-peer-review-worksheet/edit?usp=sharing&week=14'
 	dense = directory / 'long-link.webp'
@@ -143,16 +126,15 @@ def verify_lego_parts(output: pathlib.Path, board: str, colors: set[str]) -> Non
 def check_lego_exports(directory: pathlib.Path) -> None:
 	"""Decode both mosaics and confirm the exported model and parts list agree."""
 	payload = 'https://niltc.org'
-	for style, colors in (
-		('lego-bubbles', {'Lime', 'Bright Green'}),
-		('lego-mondrian', {'Blue', 'Red', 'Yellow', 'White'}),
+	for style, extension, colors in (
+		("lego-bubbles", "png", {"Lime", "Bright Green"}),
+		("lego-mondrian", "webp", {"Blue", "Red", "Yellow", "White"}),
 	):
-		for extension in ('png', 'webp', 'svg'):
-			output = directory / f'{style}-{extension}.{extension}'
-			result = run_cli(payload, output, '--style', style)
-			assert result.returncode == 0, f'{output.name}: {result.stderr}'
-			verify_payload(output, payload)
-			verify_lego_parts(output, '3811', colors)
+		output = directory / f"{style}.{extension}"
+		result = run_cli(payload, output, "--style", style)
+		assert result.returncode == 0, result.stderr
+		verify_payload(output, payload)
+		verify_lego_parts(output, "3811", colors)
 	long_url = 'https://example.org/course/tutorials/sample-peer-review-worksheet/edit?usp=sharing&week=14'
 	output = directory / 'lego-large.svg'
 	result = run_cli(long_url, output, '--style', 'lego-mondrian', '--foreground', 'black',

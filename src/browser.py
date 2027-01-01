@@ -31,7 +31,7 @@ def preview(settings: str, logo_bytes: object | None) -> str:
 		'size': size, 'symbol': qr.designator, 'grid': len(qr.matrix),
 		'limit': design.MAX_RASTER_SIDE, 'optimize': bool(optimize),
 	}
-	layouts = anneal.candidates(qr, pieces, reserves=(2,) * 6) if optimize else [pieces]
+	layouts = anneal.candidates(qr, pieces) if optimize else [pieces]
 	finalists = []
 	for layout in layouts:
 		image = svg if layout == pieces else lego_svg.render_svg(layout)

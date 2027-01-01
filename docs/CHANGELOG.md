@@ -4,6 +4,45 @@
 
 ### Additions and New Features
 
+- Start local Bubbles optimization with one round 1 x 1 tile per dark QR
+  module, including finder patterns, when the foreground color supports 98138.
+- Score smooth arc joins, isolated singles and unmerged lines and corners
+  during local annealing. Add six aesthetic profiles and a configurable
+  round count with `--profile` and `--rounds`.
+- Add Lime 4 x 4 macaroni (27507), diagonal double arrows (3396) and
+  splats (80677) to annealing. Reserve room for the splat extensions.
+- Try a matching Lime facet (27263) or an available non-Lime corner
+  (14719) when a macaroni swap fails to scan.
+- Match each unobstructed L of three singles to its macaroni rotation.
+  Keep each macaroni replacement that passes both readers on both views,
+  then repeat until no further individual swap passes.
+
+- Try 1 x 4 tiles before overlapping L shapes during local annealing. Keep
+  one greedy round and favor random moves early in the other rounds to
+  explore alternatives before rebuilding groups of singles.
+
+- Mix random swaps with shape matching throughout local Bubbles annealing.
+  Recheck changed squares for L-shaped groups and four single tiles.
+
+- Allow the browser to try removing tiles anywhere in the QR symbol and
+  check intermediate layouts with ZXing on both views.
+
+- Allow local annealing and dot recovery across the whole QR symbol, including
+  function patterns. Keep the baseplate fixed and verify the result with both readers.
+
+- Merge straight runs of four free 1 x 1 tiles before ranking local Bubbles
+  finalists and after restoring dots. Preserve coverage across QR function patterns.
+
+- Allow horizontal and vertical 1 x 4 tiles (2431) in local LEGO Bubbles
+  annealing when the selected color supports them.
+
+- Check the flat PNG before rendering the angled view. If angled decoding
+  fails, restore 1 x 1 dots on free data studs and recheck both views.
+
+- Let local LEGO Bubbles annealing remove tiles without a predicted error
+  limit. Try three singles in exchange for one macaroni and save intermediate
+  layouts. Require ZXing and Apple Vision to read both flat and angled views.
+
 - Refine each local LEGO Bubbles finalist with additional part swaps, including
   replacing single tiles with macaroni, shifting arcs, rebuilding clusters and
   changing several regions together. Keep the original finalists for scan checks.
@@ -65,6 +104,9 @@
   rounded `25269` finder prototype, which also decoded in both readers.
 
 ### Developer Tests and Notes
+
+- Prune fixed QR geometry, error budgets, duplicate scoring cases and repeated
+  export combinations. Retain decoding, build consistency and file safety checks.
 
 - Check browser LEGO downloads and invalid input with Playwright. Map the `zxingcpp`
   import to its declared `zxing-cpp` distribution in the dependency check.

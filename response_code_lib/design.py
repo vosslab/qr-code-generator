@@ -127,6 +127,7 @@ def render_svg(qr: segno.QRCode, style: str, foreground: str, background: str,
 #============================================
 def generate(payload: str, style: str, foreground: str | None, background: str | None,
 		gradient: list[str] | None, logo: bytes | None, fill: bool = True,
+		*, round_start: bool = False,
 ) -> tuple[bytes, int, segno.QRCode, list[lego_mosaic.Piece]]:
 	"""Produce one design for the preview, image export and any build files."""
 	if not payload:
@@ -136,7 +137,7 @@ def generate(payload: str, style: str, foreground: str | None, background: str |
 	if style in LEGO_STYLES:
 		if logo is not None or gradient is not None:
 			raise ValueError('LEGO styles do not support --logo or --gradient')
-		qr, pieces = lego_mosaic.make_layout(payload, style, foreground, background, fill)
+		qr, pieces = lego_mosaic.make_layout(payload, style, foreground, background, fill, round_start=round_start)
 		return lego_svg.render_svg(pieces), pieces[0].width, qr, pieces
 	qr = make_symbol(payload, logo is not None)
 	svg, size = render_svg(qr, style, foreground or '#000000', background or '#ffffff', gradient, logo)

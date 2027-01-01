@@ -87,38 +87,84 @@ preview with your phone before building.
 
 ![Angled LDraw render of Lime Bubbles pieces on a Bright Green baseplate](screenshots/lego_bubbles.webp)
 
-### Reduce the piece count and reward rings on macOS
+### Choose an aesthetic profile on macOS
 
 ```bash
 source source_me.sh && python3 qr_generate.py -u https://niltc.org \
   --style lego-bubbles -B Green --optimize -o output/optimized.png
 ```
 
-The CLI runs six rounds of simulated annealing, then refines each finalist
-with a second pass. A 1 x 1 tile can become a 2 x 2 or 3 x 3 macaroni.
+With `--optimize`, the CLI starts with one round 1 x 1 tile (98138) on
+every dark QR module, including the three finder patterns. The optimizer
+builds all larger shapes from these dots. Colors without 98138 retain
+the standard packed starting layout.
+
+The CLI defaults to six rounds of simulated annealing, then refines the
+best layout from each round. Add `--rounds 120 --profile flow` for a longer
+search favoring connected curves. A 1 x 1 tile can become a 2 x 2, 3 x 3 or 4 x 4
+macaroni (27507 for the largest). The search can combine two diagonal
+singles into a double arrow (3396). A splat (80677) reserves extra space
+for its side extensions. These moves depend on part availability by color.
+Before ranking layouts and after restoring dots, the CLI merges four singles
+in a row or column into a 1 x 4 tile (2431) when available in that color.
+It skips studs inside curved pieces. This also applies across QR function
+patterns because all four studs stay covered.
 The search can slide, rotate or resize arcs, build partial rings, rearrange
-clusters, or repair damaged codewords while changing tiles elsewhere.
-It keeps the first six results available in case a new layout fails to scan.
-The board and QR function patterns stay fixed. Choose a color such as Lime that
+clusters, or restore groups of dots while changing tiles elsewhere.
+The first round tries straight runs of four singles before overlapping
+L shapes and squares. It points the macaroni opening toward the empty
+corner of an L and tries a round 2 x 2 tile for four singles in a square.
+Later rounds start with mostly random swaps so several changes can work
+together before the search rebuilds groups. As each round cools, it
+increasingly favors merging singles near the changed tiles.
+The search can remove tiles freely, even if the QR becomes
+unreadable. It keeps candidates in memory for decoding after the search.
+The baseplate stays fixed. Local optimization can change any part of the
+symbol, including finder, timing and alignment patterns. Choose a color such as Lime that
 supports the bubble parts. The CLI counts each 1 x 1 tile as two points and
-each other piece as one, then subtracts the following ring bonuses.
+each other piece as one. The default `balanced` profile adds two points per
+single with no orthogonal neighbor, five per unobstructed L of three singles
+and eight per run of four singles. It subtracts two points each time two
+macaroni ends meet smoothly, even if the curve reverses direction.
+Overlapping patterns count separately. These weights guide the search and
+never prevent a move.
+
+| Profile | Change from balanced |
+| --- | --- |
+| `flow` | Subtract five points per smooth join |
+| `bubbles` | Double the ring bonuses |
+| `minimalist` | Add four per isolated single and subtract one per join |
+| `geometric` | Add twelve per unmerged run and subtract two per double arrow |
+| `organic` | Subtract three per join and two per splat |
+
+The following ring bonuses apply in addition to the smooth join reward.
 Only arcs of the same diameter
 with a shared center count together. A single arc earns no bonus.
 
 | Ring | Half | Three quarters | Complete |
 | --- | ---: | ---: | ---: |
+| 8 x 8 | 2 | 4 | 10 |
 | 6 x 6 | 2 | 4 | 10 |
 | 4 x 4 | 1 | 2 | 5 |
 
 The CLI tries the lowest score first and breaks ties by fewer actual pieces.
-The original layout remains a fallback. The parts list always reports real
+The starting layout with straight runs merged remains a fallback. The parts list reports real
 quantities. GitHub Pages scores by piece count alone.
 
-ZXing and Apple Vision must both recover the exact text from the flat export
-and an angled LDraw render. SVG uses a raster preview at the selected box size.
+ZXing and Apple Vision must both recover the exact text from a flat PNG at
+the chosen box size before the CLI renders an angled LDraw view. If either
+reader fails on the angle, the CLI restores missing 1 x 1 tiles on free
+studs and checks both views again. It tries one tile first, then two, four
+and so on. Once both views pass, the CLI tries replacing each remaining
+unobstructed L of three singles with one macaroni. Its opening faces
+the missing stud in each of the four orientations. If that fails, the CLI
+tries a Lime facet (27263) or a corner (14719) in supported non-Lime colors.
+It rechecks both views
+after each swap and stops when no further individual swap passes.
+WebP exports also have to pass both readers.
 The CLI saves the passing render as `.angled.webp` alongside the usual files.
 If all layouts fail, it writes nothing. Test the build with your phone, as
-the search can use the entire correction budget.
+lighting and camera angle can affect decoding.
 
 This CLI option requires macOS with Swift, BrickLink Studio 2.0, POV-Ray,
 `cwebp` and the sibling renderer at `../LEGO/nilbc-web/devel/render_track_model.py`.
@@ -164,8 +210,8 @@ Open **Use the Python CLI** to copy a Bash command for your settings.
   Standard styles are checked on white. LEGO designs also get an angled check
   using a rotated, foreshortened copy of the artwork. The reader loads from
   the same site on demand.
-- **Use fewer pieces** runs six rounds of LEGO Bubbles annealing in the worker
-  and reserves two codewords per correction block. Pages checks finalists in
+- **Use fewer pieces** runs six rounds of LEGO Bubbles annealing in the worker.
+  It can remove tiles anywhere in the symbol. Pages checks finalists in
   order of increasing piece count, including the original layout. It selects
   the first that passes both views and shows the savings. It also checks the
   final PNG or WebP before downloading. If a small image fails, increase the
@@ -174,9 +220,9 @@ Open **Use the Python CLI** to copy a Bash command for your settings.
   simulated angle as PNG, the editable LDraw model and the parts CSV. The
   model and CSV are also available separately.
 
-The macOS CLI can select a different layout. It rewards rings, tries multiple
-correction margins and uses Apple Vision alongside ZXing on an actual LDraw
-render. Test your physical build with a phone.
+Both interfaces skip predicted error counts during annealing. The macOS CLI rewards rings.
+It checks both views with Apple Vision and ZXing using an actual LDraw render
+for the angled view. Test your physical build with a phone.
 
 To preview the page locally with Node.js installed, run the following from the repo root.
 

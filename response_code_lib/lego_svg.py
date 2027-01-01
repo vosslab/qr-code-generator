@@ -71,19 +71,44 @@ def render_piece(piece: lego_mosaic.Piece, bubbles: bool) -> str:
 	elif part == '4032':
 		svg += '<g mask="url(#axle-hole)">'
 
-	if part == '79393':
-		svg += (
-			f'<g transform="rotate({90 * piece.turns} 1.5 1.5)">'
-			'<path d="M.02 2.98 A2.96 2.96 0 0 1 2.98 .02 V.98 A2 2 0 0 0 .98 2.98Z"/>'
-			'<path d="M.07 2.93 A2.86 2.86 0 0 1 2.93 .07 V.93 A2 2 0 0 0 .93 2.93Z" '
-			'fill="url(#plastic)" stroke="#fff" stroke-opacity=".16" stroke-width=".03"/></g>'
-		)
-	elif part == '27925':
+	if part in ('27925', '79393', '27507'):
+		r = piece.width
+		svg += f'<g transform="rotate({90 * piece.turns} {r / 2} {r / 2})">'
+		for inset, style in ((.02, ''), (.07, ' fill="url(#plastic)" stroke="#fff" stroke-opacity=".16" stroke-width=".03"')):
+			end = r - inset
+			outer = r - 2 * inset
+			svg += (f'<path d="M{inset} {end} A{outer} {outer} 0 0 1 {end} {inset} '
+				f'V{1 - inset} A{r - 1} {r - 1} 0 0 0 {1 - inset} {end}Z"{style}/>')
+		svg += '</g>'
+	elif part == '3396':
 		svg += (
 			f'<g transform="rotate({90 * piece.turns} 1 1)">'
-			'<path d="M.02 1.98 A1.96 1.96 0 0 1 1.98 .02 V.98 A1 1 0 0 0 .98 1.98Z"/>'
-			'<path d="M.07 1.93 A1.86 1.86 0 0 1 1.93 .07 V.93 A1 1 0 0 0 .93 1.93Z" '
+			'<path d="M.02 .02 H.98 A1 1 0 0 0 1.98 1.02 V1.98 H1.02 A1 1 0 0 0 .02 .98Z"/>'
+			'<path d="M.07 .07 H.93 A1.05 1.05 0 0 0 1.93 1.07 V1.93 H1.07 A1.05 1.05 0 0 0 .07 .93Z" '
 			'fill="url(#plastic)" stroke="#fff" stroke-opacity=".16" stroke-width=".03"/></g>'
+		)
+	elif part == '80677':
+		# Outline relative to the center of the four attachment studs.
+		svg += (
+			f'<g transform="translate(1 1) rotate({90 * piece.turns})">'
+			'<path d="M-1.25 -.99 Q-1.36 -1.5 -.79 -1.34 C-.45 -1 -.26 -.78 -.2 -1.18 '
+			'C-.13 -1.75 .36 -1 .64 -1.2 C1.1 -1.6 1.48 -1.2 1.1 -.79 '
+			'C.72 -.39 1.45 .19 .37 .99 C.28 1.49 -.28 1.49 -.37 .99 '
+			'C-1.5 .12 -.56 -.3 -1.25 -.99Z" stroke="url(#plastic)" stroke-width=".04"/></g>'
+		)
+	elif part == '27263':
+		svg += (
+			f'<g transform="rotate({90 * piece.turns} 1 1)">'
+			'<path d="M.02 1 L1 .02 H1.98 V.98 H.98 V1.98 H.02Z"/>'
+			'<path d="M.07 1.02 L1.02 .07 H1.93 V.93 H.93 V1.93 H.07Z" fill="url(#plastic)" '
+			'stroke="#fff" stroke-opacity=".16" stroke-width=".03"/></g>'
+		)
+	elif part == '14719':
+		svg += (
+			f'<g transform="rotate({90 * piece.turns} 1 1)">'
+			'<path d="M.02 .02 H1.98 V.98 H.98 V1.98 H.02Z"/>'
+			'<path d="M.07 .07 H1.93 V.93 H.93 V1.93 H.07Z" fill="url(#plastic)" '
+			'stroke="#fff" stroke-opacity=".16" stroke-width=".03"/></g>'
 		)
 	elif part == '25269':
 		svg += (

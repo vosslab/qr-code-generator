@@ -20,6 +20,7 @@ import response_code_lib.design as design
 import response_code_lib.images as images
 import response_code_lib.lego_ldraw as lego_ldraw
 import response_code_lib.lego_catalog as lego_catalog
+import response_code_lib.lego_mosaic as mosaic
 
 
 #============================================
@@ -72,9 +73,14 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 	parser.add_argument('--lossless', action='store_true', help='encode WebP losslessly (default: quality 95)')
 	parser.add_argument('--optimize', action='store_true',
 		help='reduce LEGO Bubbles pieces while rewarding rings, with ZXing and Apple Vision checks on macOS')
+	parser.add_argument('--profile', choices=anneal.PROFILES, default='balanced',
+		help='aesthetic preferences for --optimize')
+	parser.add_argument('--rounds', type=int, default=6, help='annealing rounds before refinement')
 	parser.add_argument('--fill-baseplate', action=argparse.BooleanOptionalAction,
 		help='fill the LEGO board by default. Disable for a full four-stud border')
 	args = parser.parse_args()
+	if args.rounds < 1:
+		parser.error('--rounds must be positive')
 	if args.optimize and args.style != 'lego-bubbles':
 		parser.error('--optimize requires --style lego-bubbles')
 	if args.lossless and args.output.suffix.lower() != '.webp':
@@ -132,6 +138,44 @@ def write_new_files(outputs: dict[pathlib.Path, bytes]) -> None:
 
 
 #============================================
+def finish_layout(
+		layout: list[mosaic.Piece], view: bytes, payload: str, box_size: int,
+) -> tuple[list[mosaic.Piece], bytes]:
+	"""Keep merging L shapes until no remaining swap passes both views."""
+	while True:
+		for trial in anneal.corner_swaps(layout):
+			flat = render_output(lego_svg.render_svg(trial), '.png', trial[0].width, box_size, False)
+			if not scan.verified(flat, payload):
+				continue
+			angled = scan.check_angle(trial, payload)
+			if angled is not None:
+				layout, view = trial, angled
+				break
+		else:
+			return layout, view
+
+
+#============================================
+def verify_candidate(
+		qr: segno.QRCode, candidate: list[mosaic.Piece], original: list[mosaic.Piece],
+		payload: str, box_size: int,
+) -> tuple[list[mosaic.Piece], bytes] | None:
+	"""Try adding dots only when a readable flat PNG fails from an angle."""
+	recoveries = anneal.recoveries(qr, candidate, original)
+	layout = candidate
+	while layout is not None:
+		flat = render_output(lego_svg.render_svg(layout), '.png', layout[0].width, box_size, False)
+		if scan.verified(flat, payload):
+			view = scan.check_angle(layout, payload)
+			if view is not None:
+				return finish_layout(layout, view, payload, box_size)
+		elif layout is candidate:
+			return None
+		layout = next(recoveries, None)
+	return None
+
+
+#============================================
 def main() -> None:
 	"""Generate one QR code from the supplied command-line options."""
 	parser, args = parse_args()
@@ -139,19 +183,24 @@ def main() -> None:
 		suffix = args.output.suffix.lower()
 		logo = images.normalize_logo(args.logo) if args.logo is not None else None
 		svg, size, qr, pieces = design.generate(args.url, args.style, args.foreground, args.background,
-			args.gradient, logo, args.fill_baseplate is not False)
+			args.gradient, logo, args.fill_baseplate is not False,
+			round_start=args.optimize)
 		outputs = {}
 		if args.optimize:
-			for candidate in anneal.candidates(qr, pieces, prefer_rings=True, single_cost=2):
+			for candidate in anneal.candidates(qr, pieces, prefer_rings=True, single_cost=2,
+					rounds=args.rounds, weights=anneal.PROFILES[args.profile]):
 				print(f'Checking {len(candidate)} pieces with ZXing and Apple Vision...', flush=True)
-				svg = lego_svg.render_svg(candidate)
+				result = verify_candidate(qr, candidate, pieces, args.url, args.box_size)
+				if result is None:
+					continue
+				layout, view = result
+				svg = lego_svg.render_svg(layout)
 				image = render_output(svg, suffix, size, args.box_size, args.lossless)
-				flat = render_output(svg, '.png', size, args.box_size, False) if suffix == '.svg' else image
-				view = scan.check_views(candidate, flat, args.url)
-				if view is not None:
-					outputs[args.output.with_suffix('.angled.webp')] = view
-					pieces = candidate
-					break
+				if suffix == '.webp' and not scan.verified(image, args.url):
+					continue
+				outputs[args.output.with_suffix('.angled.webp')] = view
+				pieces = layout
+				break
 			else:
 				raise ValueError('no layout passed both readers on both views')
 		else:

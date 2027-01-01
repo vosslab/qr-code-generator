@@ -1,19 +1,43 @@
-"""Search LEGO Bubbles layouts by exchanging patches of data tiles."""
+"""Search LEGO Bubbles layouts by exchanging whole tiles."""
 
 import math
+import dataclasses
 import random
+import itertools
 import collections
+import collections.abc
 
 import segno
-import segno.consts
 
 import response_code_lib.lego_catalog as lego_catalog
 import response_code_lib.lego_mosaic as mosaic
 
 
-BUBBLE_PARTS = {'98138', '15535', '25269', '27925', '79393'}
 # Index each diameter's bonuses by the number of quarter arcs present.
-RING_BONUSES = {6: (0, 0, 2, 4, 10), 4: (0, 0, 1, 2, 5)}
+MACARONI = ('27925', '79393', '27507')
+RING_BONUSES = {8: (0, 0, 2, 4, 10), 6: (0, 0, 2, 4, 10), 4: (0, 0, 1, 2, 5)}
+
+
+@dataclasses.dataclass(frozen=True)
+class Weights:
+	"""Soft preferences in weighted piece units."""
+	join: int = 2
+	isolated: int = 2
+	corner: int = 5
+	line: int = 8
+	ring: int = 1
+	arrow: int = 0
+	splat: int = 0
+
+
+PROFILES = {
+	'balanced': Weights(),
+	'flow': Weights(join=5),
+	'bubbles': Weights(ring=2),
+	'minimalist': Weights(isolated=4, join=1),
+	'geometric': Weights(arrow=2, line=12),
+	'organic': Weights(join=3, splat=2),
+}
 
 
 #============================================
@@ -25,6 +49,66 @@ def arc_center(piece: mosaic.Piece) -> tuple[int, int]:
 
 
 #============================================
+def features(piece: mosaic.Piece, stride: int) -> tuple[int, int, int, int]:
+	"""Encode singles, reserved cells, visible centers and arc ends as bit sets."""
+	if piece.width == piece.height == 1:
+		bit = 1 << (piece.y * stride + piece.x)
+		return bit, 0, bit, 0
+	reserved = sum(1 << (y * stride + x) for y, x in footprint(piece))
+	visible = sum(1 << (y * stride + x) for y, x in coverage(piece, 0))
+	ends = 0
+	if piece.part in MACARONI:
+		# Each end lies on a stud edge. Separate horizontal and vertical edges.
+		x, y = arc_center(piece)
+		row = piece.y if y > piece.y else y + piece.height - 1
+		col = piece.x if x > piece.x else x + piece.width - 1
+		ends = (1 << (2 * (row * stride + x))) | (1 << (2 * (y * stride + col) + 1))
+	return 0, reserved, visible, ends
+
+
+#============================================
+def pattern_cost(state: tuple[int, int, int, int], stride: int, weights: Weights) -> int:
+	"""Count local patterns in parallel. Each row has a blank bit to prevent wraparound."""
+	singles, blocked, visible, ends = state
+	dots = singles & ~blocked
+	neighbors = (visible << 1) | (visible >> 1) | (visible << stride) | (visible >> stride)
+	isolated = (singles & ~neighbors).bit_count()
+	pair = dots & (dots >> 1)
+	column = dots & (dots >> stride)
+	lines = (pair & (pair >> 2)).bit_count() + (column & (column >> (2 * stride))).bit_count()
+	# One row of two and one row of exactly one, with the fourth cell free.
+	one = (dots ^ (dots >> 1)) & ~(blocked | (blocked >> 1))
+	corners = ((pair & (one >> stride)) | (one & (pair >> stride))).bit_count()
+	return (weights.isolated * isolated + weights.corner * corners + weights.line * lines
+		+ weights.join * (ends.bit_count() // 2))
+
+
+#============================================
+def toggle_features(state: tuple, changes: collections.abc.Iterable[tuple]) -> tuple:
+	"""Toggle changed tiles. Shared arc ends cancel, including reverse curves."""
+	singles, blocked, visible, ends = state
+	for a, b, c, d in changes:
+		singles ^= a
+		blocked ^= b
+		visible ^= c
+		ends ^= d
+	return singles, blocked, visible, ends
+
+
+#============================================
+def footprint(piece: mosaic.Piece) -> tuple[tuple[int, int], ...]:
+	"""Reserve the studs crossed by the splat's lobes as well as its 2 x 2 center."""
+	cells = [(y, x) for y in range(piece.y, piece.y + piece.height)
+		for x in range(piece.x, piece.x + piece.width)]
+	if piece.part == '80677':
+		for dy, dx in ((-1, -1), (-1, 0), (-1, 1), (-1, 2), (0, -1), (0, 2), (2, 0), (2, 1)):
+			for _ in range(piece.turns):
+				dy, dx = dx, 1 - dy
+			cells.append((piece.y + dy, piece.x + dx))
+	return tuple(cells)
+
+
+#============================================
 def coverage(piece: mosaic.Piece, start: int) -> set[tuple[int, int]]:
 	"""Return QR cell centers under plastic, excluding the holes in macaroni arcs."""
 	cells = set()
@@ -32,47 +116,49 @@ def coverage(piece: mosaic.Piece, start: int) -> set[tuple[int, int]]:
 	cx, cy = arc_center(piece)
 	for y in range(piece.y, piece.y + piece.height):
 		for x in range(piece.x, piece.x + piece.width):
-			if piece.part in ('27925', '79393') and not r - 1 <= math.hypot(x + .5 - cx, y + .5 - cy) < r:
+			if piece.part == '3396' and (x - piece.x + y - piece.y) % 2 != piece.turns:
+				continue
+			if piece.part in MACARONI and not r - 1 <= math.hypot(x + .5 - cx, y + .5 - cy) < r:
+				continue
+			if piece.part in ('14719', '27263') and abs(x + .5 - cx) < 1 and abs(y + .5 - cy) < 1:
 				continue
 			cells.add((y - start, x - start))
 	return cells
 
 
 #============================================
-def correction_blocks(qr: segno.QRCode) -> tuple[list[int], int]:
-	"""Map interleaved data and correction codewords to their QR blocks."""
-	spec = segno.consts.ECC[qr.version][segno.consts.ERROR_MAPPING[qr.error]]
-	lengths = [group.num_data for group in spec for _ in range(group.num_blocks)]
-	parity = spec[0].num_total - spec[0].num_data
-	blocks = [i for col in range(max(lengths)) for i, length in enumerate(lengths) if col < length]
-	blocks.extend(list(range(len(lengths))) * parity)
-	return blocks, parity // 2
-
-
-#============================================
 def replacements(
-		words: dict[tuple[int, int], int], dark: set[tuple[int, int]], color: str, start: int,
+		side: int, dark: set[tuple[int, int]], color: str, start: int,
 ) -> list[tuple[mosaic.Piece, ...]]:
 	"""Offer whole patches, including expensive dots that can undo an earlier merge."""
 	patches = []
-	for y, x in words:
+	for y, x in itertools.product(range(side), repeat=2):
 		if color in lego_catalog.AVAILABLE['98138']:
 			patches.append((mosaic.Piece('98138', color, x + start, y + start, 1, 1),))
 		if color in lego_catalog.AVAILABLE['25269']:
 			turn = (x + y) % 4
 			patches.append((mosaic.Piece('25269', color, x + start, y + start, 1, 1, turn),))
-		for size, part in ((2, '15535'), (2, '27925'), (3, '79393')):
+		for width, height, part in (
+				(4, 1, '2431'), (1, 4, '2431'), (2, 2, '15535'), (2, 2, '3396'), (2, 2, '80677'),
+				(2, 2, '27925'), (3, 3, '79393'), (4, 4, '27507')):
 			if color not in lego_catalog.AVAILABLE[part]:
 				continue
-			box = {(y + j, x + i) for j in range(size) for i in range(size)}
-			if not box <= words.keys() or not box & dark:
+			box = {(y + j, x + i) for j in range(height) for i in range(width)}
+			if y + height > side or x + width > side or not box & dark:
 				continue
-			if part == '15535':
-				patches.append((mosaic.Piece(part, color, x + start, y + start, size, size),))
+			if part in ('3396', '80677'):
+				if part == '80677' and (min(x, y) == 0 or max(x, y) + 2 >= side):
+					continue
+				for turn in range(2 if part == '3396' else 4):
+					patches.append((mosaic.Piece(part, color, x + start, y + start, 2, 2, turn),))
 				continue
+			if part in ('15535', '2431'):
+				patches.append((mosaic.Piece(part, color, x + start, y + start, width, height),))
+				continue
+			size = width
 			for turn in range(4):
 				patches.append((mosaic.Piece(part, color, x + start, y + start, size, size, turn),))
-			if all((y + j, x + i) in words for j in range(2 * size) for i in range(2 * size)):
+			if y + 2 * size <= side and x + 2 * size <= side:
 				corners = ((0, 0), (size, 0), (size, size), (0, size))
 				patches.append(tuple(mosaic.Piece(part, color, start + x + dx, start + y + dy,
 					size, size, turn) for turn, (dx, dy) in enumerate(corners)))
@@ -90,10 +176,10 @@ MOVES = (
 #============================================
 def scramble(
 		rng: random.Random, patches: list[tuple[int, ...]], rings: list[tuple[int, ...]],
-		boxes: list[tuple], occupied: dict, repairs: list, dots: dict, errors: int,
+		boxes: list[tuple], occupied: dict, repairs: list, dots: dict,
 		active: set[int], arcs_by_cell: dict, anchored: dict,
 ) -> tuple[set[int], set[int]]:
-	"""Trade several regions atomically, even when each edit alone would exceed the budget."""
+	"""Trade several regions atomically, then scan the combined result."""
 	move = rng.choice(MOVES)
 	patch = rng.choice(patches)
 	if move in ("grow", "grow_repair", "pivot", "scatter"):
@@ -122,7 +208,7 @@ def scramble(
 			if len(boxes[i]) < 4:
 				continue
 			y, x = boxes[i][0]
-			part = '79393' if len(boxes[i]) == 9 else '27925'
+			part = MACARONI[math.isqrt(len(boxes[i])) - 2]
 			if move == "slide":
 				dy, dx = rng.choice(((1, 0), (-1, 0), (0, 1), (0, -1)))
 				y, x = y + dy, x + dx
@@ -130,7 +216,7 @@ def scramble(
 				y += rng.choice((-1, 1))
 				x += rng.choice((-1, 1))
 			elif move == "resize":
-				part = '79393' if part == '27925' else '27925'
+				part = rng.choice([other for other in MACARONI if other != part])
 			elif move == "round":
 				part = '15535'
 			options = anchored.get((y, x, part))
@@ -160,19 +246,12 @@ def scramble(
 				add.update(other)
 				area.update(footprint)
 	elif move in ("trade", "trade_three", "repair"):
-		# Trade a random patch against one or several damaged codewords.
 		if move == "repair":
 			add.clear()
 			area.clear()
-		for _ in range(1 if move == "trade" else 3):
-			if not errors:
-				break
-			bit = 1 << rng.randrange(errors.bit_length())
-			remaining = errors & -bit
-			lowest = remaining & -remaining
-			word = (lowest.bit_length() - 1) // 8
-			area.update(repairs[word])
-			errors &= ~(255 << (8 * word))
+		count = 1 if move == "trade" else min(3, len(repairs))
+		for group in rng.sample(repairs, count):
+			area.update(group)
 	elif move in ("row", "column", "diagonal"):
 		# Cut a horizontal, vertical or diagonal strip through the current layout.
 		y, x = boxes[patch[0]][0]
@@ -229,57 +308,152 @@ def proposal(
 
 
 #============================================
+def compact_singles(
+		lines: dict, squares: dict, occupied: dict, boxes: list[tuple], anchored: dict,
+) -> tuple[set[int], set[int]] | None:
+	"""Try four in a line before using any of those singles in a square."""
+	while lines:
+		i, _ = lines.popitem()
+		drop = set().union(*(occupied[cell] for cell in boxes[i]))
+		if len(drop) == 4 and all(len(boxes[j]) == 1 for j in drop):
+			return {i}, drop
+	while squares:
+		(y, x), _ = squares.popitem()
+		# A macaroni's inner corner in each of its four rotations.
+		corners = ((y + 1, x + 1), (y + 1, x), (y, x), (y, x + 1))
+		drop = set().union(*(occupied[cell] for cell in corners))
+		if len(drop) < 2 or any(len(boxes[i]) != 1 for i in drop):
+			continue
+		if len(drop) == 2:
+			options = anchored.get((y, x, '3396'))
+			if options:
+				for turn in (0, 1):
+					if occupied[corners[turn]] and occupied[corners[turn + 2]]:
+						return {options[turn]}, drop
+		elif len(drop) == 4:
+			options = anchored.get((y, x, '15535'))
+			if options:
+				return {options[0]}, drop
+		else:
+			options = anchored.get((y, x, '27925'))
+			if options:
+				turn = next(k for k, cell in enumerate(corners) if not occupied[cell])
+				return {options[turn]}, drop
+	return None
+
+
+#============================================
+def merge_straights(pieces: list[mosaic.Piece]) -> list[mosaic.Piece]:
+	"""Replace four singles without changing any covered stud, even in a function pattern."""
+	singles = {(p.y, p.x): p for p in pieces if p.width == p.height == 1
+		and p.color in lego_catalog.AVAILABLE['2431']}
+	# A dot inside an arc can fit where a rectangular tile cannot.
+	for p in pieces[1:]:
+		if p.part in MACARONI or p.part == '80677':
+			for cell in footprint(p):
+				singles.pop(cell, None)
+	removed = set()
+	lines = []
+	for y, x in sorted(singles):
+		if (y, x) not in singles:
+			continue
+		color = singles[y, x].color
+		for dy, dx in ((0, 1), (1, 0)):
+			run = [(y + dy * i, x + dx * i) for i in range(4)]
+			if all(cell in singles and singles[cell].color == color for cell in run):
+				removed.update(singles.pop(cell) for cell in run)
+				lines.append(mosaic.Piece('2431', color, x, y, 1 + 3 * dx, 1 + 3 * dy))
+				break
+	return [p for p in pieces if p not in removed] + lines
+
+
+#============================================
+def corner_swaps(pieces: list[mosaic.Piece]) -> collections.abc.Iterator[list[mosaic.Piece]]:
+	"""Try the matching macaroni before the color's corner fallback."""
+	color = pieces[1].color
+	parts = [part for part in ('27925', '14719', '27263') if color in lego_catalog.AVAILABLE[part]]
+	singles = {(p.y, p.x): p for p in pieces[1:] if p.width == p.height == 1}
+	blocked = {cell for p in pieces[1:] if p.width > 1 or p.height > 1 for cell in footprint(p)}
+	# Every L has at least one occupied cell in its top row.
+	anchors = {(y, x - dx) for y, x in singles for dx in (0, 1)}
+	for y, x in sorted(anchors):
+		corners = ((y + 1, x + 1), (y + 1, x), (y, x), (y, x + 1))
+		if not blocked.isdisjoint(corners):
+			continue
+		drop = {singles[cell] for cell in corners if cell in singles}
+		if len(drop) == 3:
+			turn = next(k for k, cell in enumerate(corners) if cell not in singles)
+			rest = [p for p in pieces if p not in drop]
+			for part in parts:
+				yield rest + [mosaic.Piece(part, color, x, y, 2, 2, turn)]
+
+
+#============================================
+def recoveries(
+		qr: segno.QRCode, pieces: list[mosaic.Piece], original: list[mosaic.Piece],
+) -> collections.abc.Iterator[list[mosaic.Piece]]:
+	"""Restore missing dark studs, starting with singles removed during the search."""
+	start = (pieces[0].width - len(qr.matrix)) // 2
+	color = original[1].color
+	if color not in lego_catalog.AVAILABLE['98138']:
+		return
+	# Reserve whole footprints, including the gaps inside arcs.
+	occupied = {cell for p in pieces[1:] for cell in footprint(p)}
+	missing = {(y, x) for y, row in enumerate(qr.matrix, start)
+		for x, bit in enumerate(row, start) if bit} - occupied
+	singles = {(p.y, p.x) for p in original[1:] if p.width == p.height == 1}
+	restored = list(pieces)
+	for count, (y, x) in enumerate(sorted(missing & singles) + sorted(missing - singles), 1):
+		restored.append(mosaic.Piece('98138', color, x, y, 1, 1))
+		# Try one dot first, then double the batch to limit expensive renders.
+		if count == len(missing) or count.bit_count() == 1:
+			yield merge_straights(restored)
+
+
+#============================================
 def candidates(
-		qr: segno.QRCode, pieces: list[mosaic.Piece], reserves: tuple[int, ...] = (0, 1, 2, 0, 1, 2),
-		*, prefer_rings: bool = False, single_cost: int = 1,
+		qr: segno.QRCode, pieces: list[mosaic.Piece],
+		*, prefer_rings: bool = False, single_cost: int = 1, rounds: int = 6,
+		weights: Weights = PROFILES['balanced'],
 ) -> list[list[mosaic.Piece]]:
 	"""Anneal whole-piece edits. The browser uses only the original tile toggles."""
-	blocks, capacity = correction_blocks(qr)
 	start = (pieces[0].width - len(qr.matrix)) // 2
 	words = mosaic.data_words(qr)
-	dark = {cell for cell in words if qr.matrix[cell[0]][cell[1]]}
-	# data_words inserts cells in scan order, eight consecutive bits per codeword.
-	bits = {cell: 1 << i for i, cell in enumerate(words)}
-	target = sum(bits[cell] for cell in dark)
-	block_masks = [sum(1 << (8 * i) for i, b in enumerate(blocks) if b == block)
-		for block in range(max(blocks) + 1)]
+	dark = {(y, x) for y, row in enumerate(qr.matrix) for x, bit in enumerate(row) if bit}
 	tiles = list(pieces)
 	original = len(tiles)
-	protected = set()
-	toggles = []
-	for i, piece in enumerate(tiles[1:], 1):
-		if not coverage(piece, start) <= words.keys():
-			protected.add(i)
-		elif piece.part not in BUBBLE_PARTS:
-			raise ValueError(f'unsupported bubble part {piece.part} for optimization')
-		else:
-			toggles.append(i)
+	toggles = list(range(1, original))
 	patches = []
 	if prefer_rings and toggles:
 		indices = {piece: i for i, piece in enumerate(tiles)}
-		for patch in replacements(words, dark, tiles[toggles[0]].color, start):
+		for patch in replacements(len(qr.matrix), dark, tiles[toggles[0]].color, start):
 			for piece in patch:
 				if piece not in indices:
 					indices[piece] = len(tiles)
 					tiles.append(piece)
 			patches.append(tuple(indices[piece] for piece in patch))
 	boxes = []
-	marks = []
 	rings = {}
 	arcs_by_cell = collections.defaultdict(list)
 	anchored = collections.defaultdict(list)
 	costs = []
+	stride = pieces[0].width + 1
+	masks = []
 	for i, piece in enumerate(tiles):
-		boxes.append(tuple((y, x) for y in range(piece.y, piece.y + piece.height)
-			for x in range(piece.x, piece.x + piece.width)) if i else ())
-		marks.append(sum(bits[cell] for cell in coverage(piece, start) if cell in bits) if i else 0)
+		boxes.append(footprint(piece) if i else ())
 		costs.append(single_cost if piece.width == piece.height == 1 else 1)
-		if prefer_rings and piece.part in ('27925', '79393'):
+		if prefer_rings:
+			masks.append(features(piece, stride) if i else (0, 0, 0, 0))
+			if piece.part == '3396':
+				costs[i] -= weights.arrow
+			elif piece.part == '80677':
+				costs[i] -= weights.splat
+		if prefer_rings and piece.part in MACARONI:
+			# Subtract one per arc, then add half the unmatched end count in pattern_cost.
+			costs[i] -= weights.join
 			rings[i] = (2 * piece.width, arc_center(piece))
-			if i >= original or i in toggles:
-				for y, x in coverage(piece, start):
-					arcs_by_cell[y + start, x + start].append(i)
-	# A codeword reset can free correction capacity even when every block is full.
+			for y, x in coverage(piece, start):
+				arcs_by_cell[y + start, x + start].append(i)
 	repairs = collections.defaultdict(list)
 	dots = {}
 	if patches:
@@ -294,62 +468,73 @@ def candidates(
 	initial = frozenset(range(original))
 	finalists = {initial: 0}
 	original_patches = []
+	lines_by_cell = collections.defaultdict(list)
+	lines = []
 	for patch in patches:
 		i = patch[0]
+		if tiles[i].part == '2431':
+			lines.append(i)
+			for cell in boxes[i]:
+				lines_by_cell[cell].append(i)
 		if len(patch) == 1 and len(boxes[i]) > 1:
 			anchored[tiles[i].y, tiles[i].x, tiles[i].part].append(i)
 		if tiles[i].part != "25269":
 			original_patches.append(patch)
-	# Keep the original seeded search independent of the exploratory passes.
+	squares = list(dict.fromkeys((y, x) for y, x, part in anchored if part in ('15535', '27925', '3396')))
 	seeds = []
-	for index, reserve in enumerate(reserves * (2 if patches else 1)):
-		explore = index >= len(reserves)
-		seed = seeds[index - len(reserves)] if explore else initial
+	for index in range(rounds * (2 if patches else 1)):
+		explore = index >= rounds
+		seed = seeds[index - rounds] if explore else initial
 		steps = (120 if patches else 40) * len(toggles)
 		active = set(seed)
+		if prefer_rings:
+			state = toggle_features((0, 0, 0, 0), (masks[i] for i in seed))
+			penalty = pattern_cost(state, stride, weights)
 		best = seed
+		next_snapshot = 1
 		arcs = collections.Counter(rings[i] for i in seed if i in rings)
 		occupied = collections.defaultdict(set)
-		visible = 0
 		for i in seed:
-			visible |= marks[i]
 			for cell in boxes[i]:
 				occupied[cell].add(i)
 		gain = best_gain = finalists[seed]
-		limit = capacity - reserve
+		rng.shuffle(lines)
+		pending_lines = dict.fromkeys(lines)
+		rng.shuffle(squares)
+		pending_squares = dict.fromkeys(squares)
 		for step in range(steps):
-			if explore and rng.randrange(4):
+			cooling = .02 ** (step / steps)
+			match = None
+			# Give disruptive moves time to interact before greedily rebuilding groups.
+			if (pending_lines or pending_squares) and (index == 0 or rng.random() > cooling):
+				match = compact_singles(pending_lines, pending_squares, occupied, boxes, anchored)
+			if match:
+				add, drop = match
+			elif explore and rng.randrange(4):
 				add, drop = scramble(rng, patches, full_rings, boxes, occupied, repair_groups,
-					dots, visible ^ target, active, arcs_by_cell, anchored)
+					dots, active, arcs_by_cell, anchored)
 				add, drop = add - active, drop - add
 			else:
 				add, drop = proposal(rng, active, toggles, original_patches, boxes, occupied,
 					repair_groups, dots)
-			if not (add or drop) or drop & protected:
-				continue
-			trial = visible
-			for i in drop:
-				trial &= ~marks[i]
-			for i in add:
-				trial |= marks[i]
-			errors = trial ^ target
-			# Collapse each byte to its low bit before counting affected words per block.
-			errors |= errors >> 4
-			errors |= errors >> 2
-			errors |= errors >> 1
-			if any((errors & mask).bit_count() > limit for mask in block_masks):
+			if not (add or drop):
 				continue
 			improvement = sum(costs[i] for i in drop) - sum(costs[i] for i in add)
 			delta = collections.Counter(rings[i] for i in add if i in rings)
 			delta.subtract(rings[i] for i in drop if i in rings)
 			for ring, diff in delta.items():
 				bonuses = RING_BONUSES[ring[0]]
-				improvement += bonuses[arcs[ring] + diff] - bonuses[arcs[ring]]
-			temperature = (0.6 if explore else 2.0) * .02 ** (step / steps)
+				improvement += weights.ring * (bonuses[arcs[ring] + diff] - bonuses[arcs[ring]])
+			if prefer_rings:
+				trial = toggle_features(state, (masks[i] for i in add | drop))
+				trial_penalty = pattern_cost(trial, stride, weights)
+				improvement += penalty - trial_penalty
+			temperature = (0.6 if explore else 2.0) * cooling
 			if improvement < 0 and rng.random() >= math.exp(improvement / temperature):
 				continue
-			visible = trial
 			gain += improvement
+			if prefer_rings:
+				state, penalty = trial, trial_penalty
 			arcs.update(delta)
 			active.difference_update(drop)
 			active.update(add)
@@ -359,11 +544,33 @@ def candidates(
 			for i in add:
 				for cell in boxes[i]:
 					occupied[cell].add(i)
+			if (lines or squares) and not match:
+				for i in add | drop:
+					for y, x in boxes[i]:
+						for line in lines_by_cell[y, x]:
+							pending_lines[line] = None
+						for corner in ((y, x), (y - 1, x), (y, x - 1), (y - 1, x - 1)):
+							pending_squares[corner] = None
 			if (gain, -len(active)) > (best_gain, -len(best)):
 				best = frozenset(active)
 				best_gain = gain
+				# Save early improvements densely before deletions make the symbol unreadable.
+				if gain >= next_snapshot:
+					finalists[best] = gain
+					next_snapshot = gain + max(1, gain // 3)
 		finalists[best] = best_gain
 		if patches and not explore:
 			seeds.append(best)
-	return [[tiles[i] for i in sorted(layout)]
-		for layout in sorted(finalists, key=lambda ids: (-finalists[ids], len(ids), sorted(ids)))]
+	ranked = []
+	for ids, gain in finalists.items():
+		layout = [tiles[i] for i in sorted(ids)]
+		if prefer_rings:
+			layout = merge_straights(layout)
+			merges = (len(ids) - len(layout)) // 3
+			gain += merges * (4 * single_cost - 1)
+			if merges:
+				before = toggle_features((0, 0, 0, 0), (masks[i] for i in ids))
+				after = toggle_features((0, 0, 0, 0), (features(p, stride) for p in layout[1:]))
+				gain += pattern_cost(before, stride, weights) - pattern_cost(after, stride, weights)
+		ranked.append((-gain, len(layout), sorted(ids), layout))
+	return [layout for _, _, _, layout in sorted(ranked)]

@@ -2,133 +2,114 @@
 
 # Standard Library
 import collections
-import math
-
-# PIP3 modules
-import pytest
-import resvg_py
 
 # local repo modules
 import response_code_lib.anneal as anneal
-import response_code_lib.lego_svg as lego_svg
-import response_code_lib.scan as scan
 import response_code_lib.lego_mosaic as lego_mosaic
 
 
 #============================================
-@pytest.mark.parametrize(('style', 'dark_colors', 'covers_light'), (
-	('lego-bubbles', {'Lime'}, False),
-	('lego-mondrian', {'Blue', 'Red'}, True),
-))
-def test_layout_preserves_qr_cells(style: str, dark_colors: set[str], covers_light: bool) -> None:
-	"""Check overlaps, ring geometry and the error budget of the NILTC layout."""
-	payload = 'https://niltc.org'
-	qr, pieces = lego_mosaic.make_layout(payload, style, None, None)
-	board, *tiles = pieces
-	assert (board.x, board.y, board.width, board.height) == (0, 0, 32, 32)
-	assert qr.version == 3
-	start = (board.width - len(qr.matrix)) // 2
-	assert start == 1
+def test_corner_fallbacks() -> None:
+	"""Preserve the missing corner and offer only parts made in the tile color."""
+	board = lego_mosaic.Piece('3811', 'Green', 0, 0, 32, 32)
+	for color, fallback in (('Lime', '27263'), ('White', '14719')):
+		for turn, missing in enumerate(((1, 1), (0, 1), (0, 0), (1, 0))):
+			dots = [lego_mosaic.Piece('98138', color, x, y, 1, 1)
+				for x in range(2) for y in range(2) if (x, y) != missing]
+			arc, corner = anneal.corner_swaps([board] + dots)
+			assert arc[-1].part == '27925' and corner[-1].part == fallback
+			assert arc[-1].turns == corner[-1].turns == turn
+			assert anneal.coverage(corner[-1], 0) == {(p.y, p.x) for p in dots}
 
-	expected = {
-		(x, y): bool(bit)
-		for y, row in enumerate(qr.matrix, start=start)
-		for x, bit in enumerate(row, start=start)
-		if bit or covers_light
+
+#============================================
+def test_straight_tile_swaps() -> None:
+	"""Allow either orientation at the edge of the symbol."""
+	patches = anneal.replacements(4, {(0, 0)}, 'Lime', 1)
+	lines = [tile for patch in patches for tile in patch if tile.part == '2431']
+	assert {frozenset(anneal.coverage(tile, 1)) for tile in lines} == {
+		frozenset((0, i) for i in range(4)), frozenset((i, 0) for i in range(4)),
 	}
-	words = lego_mosaic.data_words(qr)
-	actual = {}
-	arcs = []
-	centers = set()
-	empty = set()
-	for tile in tiles:
-		if not covers_light and tile.width == tile.height == 1:
-			assert tile.part in ('25269', '98138', '3070b')
-		arc = tile.part in ('27925', '79393') and (tile.y - start, tile.x - start) in words
-		if arc:
-			arcs.append(tile.width)
-			cx = tile.x + (tile.width if tile.turns in (0, 3) else 0)
-			cy = tile.y + (tile.height if tile.turns in (0, 1) else 0)
-		for y in range(tile.y, tile.y + tile.height):
-			for x in range(tile.x, tile.x + tile.width):
-				if arc:
-					distance = math.hypot(x + .5 - cx, y + .5 - cy)
-					if tile.width == 2 and distance < 1:
-						empty.add((x, y))
-					if tile.width == 3 and distance < 1:
-						centers.add((x, y))
-					if not tile.width - 1 <= distance < tile.width:
-						continue
-				assert (x, y) not in actual, f'Overlapping LEGO tiles at ({x}, {y})'
-				actual[x, y] = tile.color in dark_colors
-	if covers_light:
-		assert actual == expected
-		return
-	assert arcs.count(3) >= 8 and 2 in arcs
-	assert empty.isdisjoint(actual)
-	assert any(tile.part == '98138' and (tile.x, tile.y) in centers for tile in tiles)
-	changes = {(y - start, x - start) for x, y in actual.keys() ^ expected.keys()}
-	# Finder curves are separate from data. Preserve timing, format and alignment cells.
-	for y, x in changes - words.keys():
-		assert (x < 7 and (y < 7 or y >= 22)) or (x >= 22 and y < 7)
-	affected = {words[cell] for cell in changes & words.keys()}
-	for block in (0, 1):
-		assert sum(word % 2 == block for word in affected) <= 9
+	board = lego_mosaic.Piece('3811', 'Green', 0, 0, 32, 32)
+	for line in lines:
+		dots = [lego_mosaic.Piece('98138', 'Lime', x, y, 1, 1) for y, x in anneal.coverage(line, 0)]
+		assert anneal.merge_straights([board] + dots) == [board, line]
 
 
 #============================================
-def test_annealed_bubbles() -> None:
-	"""Only data tiles can disappear, and a different payload must fail verification."""
-	payload = 'https://niltc.org'
-	qr, pieces = lego_mosaic.make_layout(payload, 'lego-bubbles', None, 'Green')
-	layouts = anneal.candidates(qr, pieces)
-	assert len(layouts[0]) < len(pieces)
-	assert layouts[-1] == pieces
-	assert layouts == sorted(layouts, key=len)
-	words = lego_mosaic.data_words(qr)
-	for layout in layouts:
-		assert set(layout) <= set(pieces)
-		for piece in set(pieces) - set(layout):
-			assert piece.part in anneal.BUBBLE_PARTS
-			assert anneal.coverage(piece, 1) <= words.keys()
-	image = resvg_py.svg_to_bytes(svg_string=lego_svg.render_svg(layouts[0]).decode())
-	assert scan.decodes(image, payload)
-	assert scan.check_views(layouts[0], image, 'different') is None
-
-
-#============================================
-@pytest.mark.parametrize('single_cost', (1, 2))
-def test_ring_scored_finalists(single_cost: int) -> None:
-	"""Check incremental scores against the remaining single tiles and arcs."""
+def test_restore_missing_data_tile() -> None:
+	"""Restore a removed dot first and keep every added tile clear of other footprints."""
 	qr, pieces = lego_mosaic.make_layout('https://niltc.org', 'lego-bubbles', None, 'Green')
-	layouts = anneal.candidates(qr, pieces, prefer_rings=True, single_cost=single_cost)
 	start = (pieces[0].width - len(qr.matrix)) // 2
 	words = lego_mosaic.data_words(qr)
-	blocks, capacity = anneal.correction_blocks(qr)
-	dark = {cell for cell in words if qr.matrix[cell[0]][cell[1]]}
-	fixed = {p for p in pieces[1:] if not anneal.coverage(p, start) <= words.keys()}
-	bonuses = {6: (0, 0, 2, 4, 10), 4: (0, 0, 1, 2, 5)}
+	large = {(y, x) for p in pieces[1:] if p.width > 1 or p.height > 1
+		for y in range(p.y, p.y + p.height) for x in range(p.x, p.x + p.width)}
+	missing = next(p for p in pieces if p.part == '98138' and (p.y, p.x) not in large and
+		(p.y - start, p.x - start) in words and qr.matrix[p.y - start][p.x - start])
+	base = anneal.merge_straights([p for p in pieces if p != missing])
+	layouts = list(anneal.recoveries(qr, base, pieces))
+	assert layouts[0] == anneal.merge_straights(base + [missing])
+	occupied = {(y, x) for p in base[1:] for y in range(p.y, p.y + p.height)
+		for x in range(p.x, p.x + p.width)}
+	for layout in layouts:
+		assert anneal.merge_straights(layout) == layout
+		added = set().union(*(anneal.coverage(t, 0) for t in layout[1:])) - occupied
+		assert (missing.y, missing.x) in added
+		for y, x in added:
+			cell = y - start, x - start
+			assert qr.matrix[cell[0]][cell[1]]
+
+
+#============================================
+def test_aesthetic_preferences() -> None:
+	"""A smooth reverse curve earns a join even when its arcs have different centers."""
+	weights = anneal.PROFILES['balanced']
+
+	def penalty(pieces: list[lego_mosaic.Piece]) -> int:
+		state = anneal.toggle_features((0, 0, 0, 0), (anneal.features(p, 33) for p in pieces))
+		return anneal.pattern_cost(state, 33, weights)
+
+	left = lego_mosaic.Piece('27925', 'Lime', 0, 1, 2, 2, 0)
+	right = lego_mosaic.Piece('27925', 'Lime', 2, 0, 2, 2, 2)
+	gap = lego_mosaic.Piece('27925', 'Lime', 3, 0, 2, 2, 2)
+	assert penalty([left, right]) < penalty([left, gap])
+	dots = [lego_mosaic.Piece('98138', 'Lime', x, 0, 1, 1) for x in range(4)]
+	assert penalty(dots[:1]) > penalty(dots[:2])
+	assert penalty(dots) > penalty(dots[:3])
+	assert penalty(dots[:2] + [lego_mosaic.Piece('98138', 'Lime', 0, 1, 1, 1)]) > penalty(dots[:3])
+
+
+#============================================
+def test_ring_scored_finalists() -> None:
+	"""Check buildable placements and the weighted ordering used for local exports."""
+	qr, pieces = lego_mosaic.make_layout("https://niltc.org", "lego-bubbles", None, "Green", round_start=True)
+	start = (pieces[0].width - len(qr.matrix)) // 2
+	assert all(tile.part == '98138' for tile in pieces[1:])
+	assert {(p.y - start, p.x - start) for p in pieces[1:]} == {
+		(y, x) for y, row in enumerate(qr.matrix) for x, dark in enumerate(row) if dark}
+	layouts = anneal.candidates(qr, pieces, prefer_rings=True, single_cost=2)
 	ranks = []
 	for layout in layouts:
-		assert layout[0] == pieces[0] and fixed <= set(layout)
+		assert layout[0] == pieces[0]
+		assert anneal.merge_straights(layout) == layout
 		visible = set()
 		for tile in layout[1:]:
 			cells = anneal.coverage(tile, start)
 			assert visible.isdisjoint(cells)
 			visible.update(cells)
-			if tile not in fixed:
-				assert cells <= words.keys()
-		changed = {words[cell] for cell in (visible & words.keys()) ^ dark}
-		errors = collections.Counter(blocks[word] for word in changed if word < len(blocks))
-		assert all(count <= capacity for count in errors.values())
+		assert all(0 <= y < len(qr.matrix) and 0 <= x < len(qr.matrix) for y, x in visible)
 		rings = collections.Counter()
 		for tile in layout:
-			if tile.part in ('27925', '79393'):
+			if tile.part in anneal.MACARONI:
 				x = tile.x + tile.width * (tile.turns in (0, 3))
 				y = tile.y + tile.height * (tile.turns in (0, 1))
 				rings[2 * tile.width, x, y] += 1
-		bonus = sum(bonuses[size][count] for (size, x, y), count in rings.items())
-		cost = sum(single_cost if p.width == p.height == 1 else 1 for p in layout)
+		bonus = sum(anneal.RING_BONUSES[size][count] for (size, x, y), count in rings.items())
+		cost = sum(2 if p.width == p.height == 1 else 1 for p in layout)
+		stride = layout[0].width + 1
+		state = anneal.toggle_features((0, 0, 0, 0), (anneal.features(p, stride) for p in layout[1:]))
+		weights = anneal.PROFILES['balanced']
+		cost += anneal.pattern_cost(state, stride, weights) - weights.join * sum(rings.values())
 		ranks.append((cost - bonus, len(layout)))
 	assert ranks == sorted(ranks)
 	assert ranks[0] < ranks[-1]

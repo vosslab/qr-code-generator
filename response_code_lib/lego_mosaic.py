@@ -241,6 +241,7 @@ def bubble_pattern(
 #============================================
 def make_layout(
 		payload: str, style: str, foreground: str | None, background: str | None, fill: bool = True,
+		*, round_start: bool = False,
 ) -> tuple[segno.QRCode, list[Piece]]:
 	"""Build the baseplate and positioned parts for a LEGO QR style."""
 	if not payload:
@@ -265,6 +266,10 @@ def make_layout(
 	qr, board = choose_symbol(payload, background, fill)
 	start = (board.width - len(qr.matrix)) // 2
 	pieces = [board]
+	if bubbles and round_start and dark_colors[0] in lego_catalog.AVAILABLE['98138']:
+		pieces.extend(Piece('98138', dark_colors[0], x, y, 1, 1)
+			for y, row in enumerate(qr.matrix, start) for x, dark in enumerate(row, start) if dark)
+		return qr, pieces
 	flipped = set()
 	if bubbles and fill:
 		qr, rings, flipped = bubble_pattern(payload, qr, dark_colors[0], start)

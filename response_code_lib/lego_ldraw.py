@@ -13,6 +13,11 @@ import response_code_lib.lego_catalog as lego_catalog
 LDRAW_PARTS = {'4032': '4032a'}
 
 PARTS = {
+	'3396': ('Tile 2 x 2 with Two Curved Cutouts', 2, 2),
+	'80677': ('Tile Round 2 x 2 Splat with Side Extensions', 2, 2),
+	'27263': ('Tile Modified Facet 2 x 2', 2, 2),
+	'14719': ('Tile 2 x 2 Corner', 2, 2),
+	'27507': ('Tile Round Corner 4 x 4 Macaroni', 4, 4),
 	'79393': ('Tile Round Corner 3 x 3 Macaroni', 3, 3),
 	'67095': ('Tile Round 3 x 3', 3, 3),
 	'27925': ('Tile Round Corner 2 x 2 Macaroni', 2, 2),
@@ -54,15 +59,16 @@ def render_ldraw(pieces: list[lego_mosaic.Piece], filename: str) -> bytes:
 		size = board.width
 		x = -size * 10 + 10 + piece.x * 20 + (piece.width - 1) * 10
 		z = size * 10 - 10 - piece.y * 20 - (piece.height - 1) * 10
-		if piece.part in ('27925', '79393'):
-			# 27925 uses the inner stud. 79393 uses the center of the arc.
-			offset = 30 if piece.part == '79393' else 10
+		if piece.part in ('27925', '79393', '27507', '14719', '27263'):
+			# The corner origin is opposite the gap. Larger arcs use the circle center.
+			offset = {'14719': -10, '27263': -10, '27925': 10, '79393': 30, '27507': 40}[piece.part]
 			x += (offset, -offset, -offset, offset)[piece.turns]
 			z += (-offset, -offset, offset, offset)[piece.turns]
-		if piece.part in ('25269', '27925', '79393'):
+		if piece.part in ('3396', '80677', '25269', '27925', '79393', '27507', '14719', '27263'):
+			turn = (piece.turns + {'14719': -1, '27263': -1, '80677': 2}.get(piece.part, 0)) % 4
 			# The unrotated LDraw part curves toward the lower right in the board view.
 			matrix = ('-1 0 0 0 1 0 0 0 -1', '0 0 -1 0 1 0 1 0 0',
-				'1 0 0 0 1 0 0 0 1', '0 0 1 0 1 0 -1 0 0')[piece.turns]
+				'1 0 0 0 1 0 0 0 1', '0 0 1 0 1 0 -1 0 0')[turn]
 		elif angle:
 			matrix = '0 0 1 0 1 0 -1 0 0'
 		else:

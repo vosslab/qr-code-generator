@@ -36,17 +36,27 @@ def decodes(image: bytes, payload: str) -> bool:
 
 
 #============================================
-def check_views(pieces: list[mosaic.Piece], image: bytes, payload: str) -> bytes | None:
-	"""Return the angled render only when both readers pass both views."""
+def verified(image: bytes, payload: str) -> bool:
+	"""Require both readers to recover the exact payload from one image."""
 	if not decodes(image, payload):
-		return None
+		return False
+	suffix = '.webp' if image.startswith(b'RIFF') else '.png'
+	with tempfile.NamedTemporaryFile(suffix=suffix) as file:
+		file.write(image)
+		file.flush()
+		result = subprocess.run(['swift', '-e', VISION, file.name], input=payload.encode(),
+			stdout=subprocess.PIPE, check=True)
+		return result.stdout.strip() == b'passed'
+
+
+#============================================
+def check_angle(pieces: list[mosaic.Piece], payload: str) -> bytes | None:
+	"""Render only after the flat image passes both readers."""
 	renderer = pathlib.Path(__file__).resolve().parents[2] / 'LEGO/nilbc-web/devel/render_track_model.py'
 	primitives = pathlib.Path('/Applications/Studio 2.0/ldraw/p/48')
 	with tempfile.TemporaryDirectory() as folder:
 		model = pathlib.Path(folder) / 'view.ldr'
-		flat = model.with_suffix('.webp' if image.startswith(b'RIFF') else '.png')
 		angled = model.with_suffix('.angled.webp')
-		flat.write_bytes(image)
 		# Fit both board sizes into the renderer's fixed 32-stud camera frame.
 		scale = 32 / pieces[0].width
 		frame = f'0 FILE view.ldr\n1 16 0 0 0 {scale} 0 0 0 {scale} 0 0 0 {scale} qr.ldr\n'
@@ -62,8 +72,4 @@ def check_views(pieces: list[mosaic.Piece], image: bytes, payload: str) -> bytes
 		if render.returncode:
 			raise ValueError('LDraw render failed: ' + render.stderr[-500:].decode(errors='replace'))
 		view = angled.read_bytes()
-		if not decodes(view, payload):
-			return None
-		result = subprocess.run(['swift', '-e', VISION, flat, angled], input=payload.encode(),
-			stdout=subprocess.PIPE, check=True)
-		return view if result.stdout.strip() == b'passed' else None
+		return view if verified(view, payload) else None
