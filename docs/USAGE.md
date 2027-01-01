@@ -87,7 +87,7 @@ preview with your phone before building.
 
 ![Angled LDraw render of Lime Bubbles pieces on a Bright Green baseplate](screenshots/lego_bubbles.webp)
 
-### Minimize the piece count on macOS
+### Reduce the piece count and reward rings on macOS
 
 ```bash
 source source_me.sh && python3 qr_generate.py -u https://niltc.org \
@@ -97,8 +97,19 @@ source source_me.sh && python3 qr_generate.py -u https://niltc.org \
 The CLI runs six rounds of simulated annealing. It removes and restores data
 tiles (98138, 15535, 25269, 27925 and 79393), allowing open arcs while keeping
 the board and QR function patterns fixed. Choose a color such as Lime that
-supports the bubble parts. The search tries the smallest finalists first,
-including the original layout as a fallback.
+supports the bubble parts. The CLI counts each 1 x 1 tile as two points and
+each other piece as one, then subtracts the following ring bonuses.
+Only arcs of the same diameter
+with a shared center count together. A single arc earns no bonus.
+
+| Ring | Half | Three quarters | Complete |
+| --- | ---: | ---: | ---: |
+| 6 x 6 | 2 | 4 | 10 |
+| 4 x 4 | 1 | 2 | 5 |
+
+The CLI tries the lowest score first and breaks ties by fewer actual pieces.
+The original layout remains a fallback. The parts list always reports real
+quantities. GitHub Pages scores by piece count alone.
 
 ZXing and Apple Vision must both recover the exact text from the flat export
 and an angled LDraw render. SVG uses a raster preview at the selected box size.
@@ -144,8 +155,25 @@ or gradient.
 The optional TypeScript page runs the same Python generator locally in a Web Worker.
 The first load fetches the Python runtime. Your text and logo stay in the browser.
 Select a style, edit the colors, and download the preview as PNG, SVG, or WebP.
-For a LEGO design, download the LDraw model and parts CSV beside the image.
-Open **Use the Python CLI** to copy the equivalent Bash command.
+Open **Use the Python CLI** to copy a Bash command for your settings.
+
+- **Check preview with ZXing** compares the decoded text with your input.
+  Standard styles are checked on white. LEGO designs also get an angled check
+  using a rotated, foreshortened copy of the artwork. The reader loads from
+  the same site on demand.
+- **Use fewer pieces** runs six rounds of LEGO Bubbles annealing in the worker
+  and reserves two codewords per correction block. Pages checks finalists in
+  order of increasing piece count, including the original layout. It selects
+  the first that passes both views and shows the savings. It also checks the
+  final PNG or WebP before downloading. If a small image fails, increase the
+  pixels per stud or choose SVG.
+- **Build ZIP with angled view** downloads the LEGO artwork as SVG, the
+  simulated angle as PNG, the editable LDraw model and the parts CSV. The
+  model and CSV are also available separately.
+
+The macOS CLI can select a different layout. It rewards rings, tries multiple
+correction margins and uses Apple Vision alongside ZXing on an actual LDraw
+render. Test your physical build with a phone.
 
 To preview the page locally with Node.js installed, run the following from the repo root.
 

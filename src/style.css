@@ -253,13 +253,15 @@ aside {
   display: block;
   width: 100%;
 }
-#status {
+#status,
+#scan:not(:empty) {
   color: var(--muted);
   text-align: center;
   margin-bottom: 1rem;
   overflow-wrap: anywhere;
 }
-#status.error {
+#status.error,
+#scan.error {
   color: #ad2727;
 }
 #download,
@@ -274,6 +276,8 @@ aside {
   background: #3427af;
 }
 #build,
+#bundle,
+#verify,
 #webp,
 p,
 #remove {

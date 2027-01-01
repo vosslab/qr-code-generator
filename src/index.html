@@ -59,7 +59,14 @@ https://niltc.org</textarea>
             </div>
             <div class="checks">
               <label><input id="fill" type="checkbox" checked /> Fill baseplate</label>
+              <label id="optimization" hidden>
+                <input id="optimize" type="checkbox" aria-describedby="scan-note" /> Use fewer pieces
+              </label>
             </div>
+            <p id="scan-note" hidden>
+              Six rounds keep two spare correction codewords per block. ZXing checks the
+              flat preview and a simulated angle. The Mac CLI also rewards rings and uses Apple Vision.
+            </p>
             <p id="border">
               Leave three more studs of plain background around the board for scanning.
             </p>
@@ -83,6 +90,7 @@ https://niltc.org</textarea>
           </div>
           <div id="picture"><img id="preview" alt="Generated QR code" hidden /></div>
           <div id="status" role="status">Loading QR generator...</div>
+          <div id="scan" aria-live="polite"></div>
           <div class="row">
             <label
               >Image format<select id="format" form="editor">
@@ -105,6 +113,8 @@ https://niltc.org</textarea>
             <button id="ldr" disabled>LDraw .ldr</button>
             <button id="csv" disabled>Parts list .csv</button>
           </div>
+          <button id="bundle" hidden disabled>Build ZIP with angled view</button>
+          <button id="verify" disabled>Check preview with ZXing</button>
         </div>
         <p class="note">
           Generated on your device. Test with your phone before printing or building.

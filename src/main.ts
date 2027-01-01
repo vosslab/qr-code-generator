@@ -1,4 +1,5 @@
 import catalog from "../data/lego_catalog.json";
+import { checkPreview, decodes, renderView } from "./scan";
 
 function element(id: string): HTMLElement {
   return document.getElementById(id)!;
@@ -17,23 +18,32 @@ const scale = input("scale");
 const download = element("download") as HTMLButtonElement;
 const model = element("ldr") as HTMLButtonElement;
 const list = element("csv") as HTMLButtonElement;
+const bundle = element("bundle") as HTMLButtonElement;
+const verify = element("verify") as HTMLButtonElement;
+const scan = element("scan");
+const payload = element("text") as HTMLTextAreaElement;
 const copy = element("copy") as HTMLButtonElement;
 const pieces = select("pieces");
 const board = select("board");
 const version = new URL(import.meta.url).search;
 const worker = new Worker(new URL("worker.js" + version, import.meta.url), { type: "module" });
 
-interface Design {
+interface Layout {
   svg: string;
+  count: number;
+  saved: number;
+  ldr: string;
+  csv: string;
+}
+interface Settings {
   size: number;
   grid: number;
   limit: number;
   symbol: string;
-  count: number;
-  ldr: string;
-  csv: string;
+  optimize: boolean;
   command: string;
 }
+type Design = Settings & Layout;
 let design: Design | undefined;
 let revision = 0;
 let timer = 0;
@@ -84,7 +94,8 @@ function updateExport(): void {
   download.textContent = "Download " + format.value;
   copy.textContent = "Copy command";
   copy.disabled = download.disabled = !design;
-  list.disabled = model.disabled = !design?.count;
+  bundle.disabled = list.disabled = model.disabled = !design?.count;
+  verify.disabled = !design;
   const command = element("command");
   command.textContent = "";
   if (!design) return;
@@ -102,6 +113,7 @@ function updateExport(): void {
       design.count +
       " pieces"
     : "";
+  if (design.saved) status.textContent += " · " + design.saved + " saved";
   if (!svg && (!scale.validity.valid || pixels > design.limit)) {
     fail("Use 1 to " + Math.floor(design.limit / design.size) + " pixels per unit or choose SVG.");
     copy.disabled = download.disabled = true;
@@ -119,6 +131,13 @@ function refresh(event?: Event): void {
   const style: string = (editor.elements.namedItem("style") as RadioNodeList).value;
   const lego = style.startsWith("lego");
   const bubbles = style === "lego-bubbles";
+  const optimize = bubbles && input("optimize").checked;
+  element("optimization").hidden = !bubbles;
+  element("scan-note").hidden = !optimize;
+  verify.hidden = optimize;
+  bundle.hidden = !lego;
+  scan.textContent = "";
+  scan.className = "";
   if ((event?.target as HTMLInputElement)?.name === "style" && lego) {
     pieces.options[0]!.hidden = bubbles;
     pieces.value = bubbles ? "Lime" : "";
@@ -134,7 +153,7 @@ function refresh(event?: Event): void {
   const gradient = input("gradient").checked;
   element("second").hidden = !gradient;
   input("paper").disabled = input("clear").checked;
-  const text = (element("text") as HTMLTextAreaElement).value;
+  const text = payload.value;
   const fill = input("fill").checked;
   element("border").textContent = fill
     ? "Leave three more studs of plain background around the board for scanning."
@@ -152,14 +171,18 @@ function refresh(event?: Event): void {
   design = undefined;
   updateExport();
   status.className = "";
-  status.textContent = photo.hidden ? "Loading QR generator..." : "Updating...";
+  status.textContent = photo.hidden
+    ? "Loading QR generator..."
+    : optimize
+      ? "Optimizing pieces..."
+      : "Updating...";
   element("meta").textContent = "";
   if (!text) {
     photo.hidden = true;
     fail("Enter text or a URL.");
     return;
   }
-  const settings = JSON.stringify({ text, style, ...colors });
+  const settings = JSON.stringify({ text, style, optimize, ...colors });
   timer = window.setTimeout(() => worker.postMessage({ settings, file, id: revision }), 120);
 }
 function save(blob: Blob, extension: string): void {
@@ -169,7 +192,44 @@ function save(blob: Blob, extension: string): void {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
-worker.onmessage = ({ data }): void => {
+async function saveImage(file: Blob, extension: string, id: number): Promise<void> {
+  if (design?.optimize && extension !== "zip") {
+    if (!(await decodes(await renderView(file), payload.value))) {
+      if (id === revision) {
+        updateExport();
+        fail("ZXing could not read this export. Increase pixels per stud or use SVG.");
+      }
+      return;
+    }
+  }
+  if (id !== revision) return;
+  save(file, extension);
+  updateExport();
+}
+
+async function showPreview(data: Settings & { finalists: Layout[] }, id: number): Promise<void> {
+  const { finalists, ...settings } = data;
+  for (const layout of finalists) {
+    if (settings.optimize) {
+      status.textContent = "Checking " + layout.count + " pieces with ZXing...";
+      const passed = await checkPreview(layout.svg, payload.value, settings.size, true);
+      if (id !== revision) return;
+      if (!passed) continue;
+      scan.textContent = "ZXing read the flat and simulated angled previews.";
+    }
+    design = { ...settings, ...layout };
+    if (photo.src) URL.revokeObjectURL(photo.src);
+    photo.src = URL.createObjectURL(new Blob([layout.svg], { type: "image/svg+xml" }));
+    photo.hidden = false;
+    element("meta").textContent = "QR version " + settings.symbol;
+    updateExport();
+    return;
+  }
+  photo.hidden = true;
+  fail("No layout passed both ZXing checks. Change colors or turn off Use fewer pieces.");
+}
+
+worker.onmessage = async ({ data }): Promise<void> => {
   if (data.id !== revision) return;
   if (data.error) {
     photo.hidden = !design;
@@ -177,18 +237,19 @@ worker.onmessage = ({ data }): void => {
     fail(data.error);
     return;
   }
-  if (data.result instanceof Uint8Array) {
-    save(new Blob([data.result], { type: "image/webp" }), "webp");
+  try {
+    if (data.result instanceof Uint8Array) {
+      const type = data.zip ? "application/zip" : "image/webp";
+      await saveImage(new Blob([data.result], { type }), data.zip ? "zip" : "webp", data.id);
+    } else {
+      await showPreview(data.result, data.id);
+    }
+  } catch {
+    if (data.id !== revision) return;
+    photo.hidden = !design;
     updateExport();
-    return;
+    fail("Could not check the image. Reload the page or turn off Use fewer pieces.");
   }
-  const result: Design = data.result;
-  design = result;
-  if (photo.src) URL.revokeObjectURL(photo.src);
-  photo.src = URL.createObjectURL(new Blob([result.svg], { type: "image/svg+xml" }));
-  photo.hidden = false;
-  element("meta").textContent = "QR version " + result.symbol;
-  updateExport();
 };
 worker.onerror = (): void => fail("Generator failed to load. Reload this page to retry.");
 
@@ -218,8 +279,11 @@ async function exportImage(event: SubmitEvent): Promise<void> {
       if (format.value === "WebP") {
         worker.postMessage({ file, lossless: input("lossless").checked, id });
       } else {
-        save(file, "png");
-        download.disabled = false;
+        void saveImage(file, "png", id).catch(() => {
+          if (id !== revision) return;
+          updateExport();
+          fail("Could not verify the PNG. Try SVG.");
+        });
       }
     });
   } catch {
@@ -238,6 +302,44 @@ for (const control of [format, scale, input("lossless")])
   };
 model.onclick = (): void => save(new Blob([design!.ldr], { type: "text/plain" }), "ldr");
 list.onclick = (): void => save(new Blob([design!.csv], { type: "text/csv" }), "csv");
+bundle.onclick = async (): Promise<void> => {
+  if (!design) return;
+  const id = revision;
+  const { svg, ldr, csv, size } = design;
+  bundle.disabled = true;
+  try {
+    const view = await renderView(svg, size * 16, true);
+    const file = await new Promise<Blob | null>((resolve) => view.toBlob(resolve));
+    if (id !== revision) return;
+    if (!file) throw new Error("No angled image");
+    worker.postMessage({ id, file, bundle: { svg, ldr, csv } });
+  } catch {
+    if (id !== revision) return;
+    bundle.disabled = false;
+    fail("Could not prepare the ZIP. Download the individual files.");
+  }
+};
+verify.onclick = async (): Promise<void> => {
+  if (!design) return;
+  const current = design;
+  const { svg, size, count } = design;
+  verify.disabled = true;
+  scan.className = "";
+  scan.textContent = "Checking preview...";
+  try {
+    const passed = await checkPreview(svg, payload.value, size, Boolean(count));
+    if (design !== current) return;
+    const views = count ? "the flat and simulated angled previews" : "the preview on white";
+    scan.textContent = passed
+      ? "ZXing read " + views + "."
+      : "ZXing could not verify " + views + ".";
+    if (!passed) scan.className = "error";
+  } catch {
+    if (design === current) scan.textContent = "ZXing unavailable. Test with a phone.";
+  } finally {
+    if (design === current) verify.disabled = false;
+  }
+};
 element("remove").onclick = (): void => {
   input("logo").value = "";
   refresh();

@@ -1,6 +1,7 @@
 """Protect the QR footprint when module cells merge into LEGO parts."""
 
 # Standard Library
+import collections
 import math
 
 # PIP3 modules
@@ -93,3 +94,25 @@ def test_annealed_bubbles() -> None:
 	image = resvg_py.svg_to_bytes(svg_string=lego_svg.render_svg(layouts[0]).decode())
 	assert scan.decodes(image, payload)
 	assert scan.check_views(layouts[0], image, 'different') is None
+
+
+#============================================
+@pytest.mark.parametrize('single_cost', (1, 2))
+def test_ring_scored_finalists(single_cost: int) -> None:
+	"""Check incremental scores against the remaining single tiles and arcs."""
+	qr, pieces = lego_mosaic.make_layout('https://niltc.org', 'lego-bubbles', None, 'Green')
+	layouts = anneal.candidates(qr, pieces, prefer_rings=True, single_cost=single_cost)
+	bonuses = {6: (0, 0, 2, 4, 10), 4: (0, 0, 1, 2, 5)}
+	ranks = []
+	for layout in layouts:
+		rings = collections.Counter()
+		for tile in layout:
+			if tile.part in ('27925', '79393'):
+				x = tile.x + tile.width * (tile.turns in (0, 3))
+				y = tile.y + tile.height * (tile.turns in (0, 1))
+				rings[2 * tile.width, x, y] += 1
+		bonus = sum(bonuses[size][count] for (size, x, y), count in rings.items())
+		cost = sum(single_cost if p.width == p.height == 1 else 1 for p in layout)
+		ranks.append((cost - bonus, len(layout)))
+	assert ranks == sorted(ranks)
+	assert ranks[0] < ranks[-1]

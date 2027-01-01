@@ -49,6 +49,8 @@ touch dist/.nojekyll
 ./node_modules/.bin/esbuild src/worker.ts --bundle --format=esm --target=es2020 \
 	--platform=browser --minify --outfile=dist/worker.js
 cp -R src/fonts src/styles dist/
+cp node_modules/zxing-wasm/dist/reader/zxing_reader.wasm dist/
+cp node_modules/zxing-wasm/LICENSE dist/zxing-wasm-LICENSE.txt
 cp node_modules/pyodide/{pyodide.mjs,pyodide.asm.mjs,pyodide.asm.wasm,pyodide-lock.json,python_stdlib.zip} dist/
 
 # Ship the two wheels locally so QR generation needs no external requests.

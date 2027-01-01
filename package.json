@@ -12,16 +12,17 @@
 		"test:playwright": "playwright test"
 	},
 	"devDependencies": {
-		"pyodide": ">=314.0.8",
+		"@playwright/test": ">=1.66.1",
 		"@types/node": ">=26.6.12",
 		"esbuild": ">=0.28.2",
-		"typescript": ">=7.1.2",
 		"oxlint": ">=1.100.0",
 		"oxlint-tsgolint": ">=7.1.2000",
 		"playwright": ">=1.66.1",
 		"prettier": ">=3.10.3",
+		"pyodide": ">=314.0.8",
 		"tsx": ">=4.23.18",
-		"@playwright/test": ">=1.66.1"
+		"typescript": ">=7.1.2",
+		"zxing-wasm": ">=3.1.9"
 	},
 	"allowScripts": {
 		"esbuild@0.28.2": true,

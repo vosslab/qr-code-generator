@@ -4,6 +4,16 @@
 
 ### Additions and New Features
 
+- Count every 1 x 1 tile twice during local LEGO Bubbles refinement. Keep
+  the actual quantities in the build files and the browser scoring unchanged.
+
+- Reward complete and partial rings in local LEGO Bubbles annealing and
+  finalist selection. Keep GitHub Pages scoring and actual part counts unchanged.
+
+- Add local ZXing preview checks and LEGO build ZIP downloads to GitHub Pages.
+  Run six rounds of LEGO Bubbles annealing with **Use fewer pieces**, check
+  flat and simulated angled views, and verify optimized PNG and WebP exports.
+
 - Add six rounds of simulated annealing to the LEGO Bubbles CLI with
   `--optimize`. Require ZXing and Apple Vision to read the flat image and
   angled LDraw render before saving the smallest passing finalist.

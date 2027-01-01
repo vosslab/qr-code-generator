@@ -3,11 +3,14 @@
 import io
 import json
 import shlex
+import zipfile
 
 import segno
 
+import response_code_lib.anneal as anneal
 import response_code_lib.design as design
 import response_code_lib.lego_ldraw as lego_ldraw
+import response_code_lib.lego_svg as lego_svg
 
 
 #============================================
@@ -23,14 +26,24 @@ def preview(settings: str, logo_bytes: object | None) -> str:
 			options.get('foreground'), options.get('background'), options.get('gradient'), logo, options.get('fill', True))
 	except segno.DataOverflowError as error:
 		raise ValueError('Text is too long for one QR code at correction H.') from error
+	optimize = options['style'] == 'lego-bubbles' and options.get('optimize')
 	result = {
-		'svg': svg.decode(), 'size': size, 'symbol': qr.designator,
-		'grid': len(qr.matrix), 'count': len(pieces), 'limit': design.MAX_RASTER_SIDE,
+		'size': size, 'symbol': qr.designator, 'grid': len(qr.matrix),
+		'limit': design.MAX_RASTER_SIDE, 'optimize': bool(optimize),
 	}
-	if pieces:
-		result['ldr'] = lego_ldraw.render_ldraw(pieces, 'qr.ldr').decode()
-		result['csv'] = lego_ldraw.render_csv(pieces).decode()
+	layouts = anneal.candidates(qr, pieces, reserves=(2,) * 6) if optimize else [pieces]
+	finalists = []
+	for layout in layouts:
+		image = svg if layout == pieces else lego_svg.render_svg(layout)
+		entry = {'svg': image.decode(), 'count': len(layout), 'saved': len(pieces) - len(layout)}
+		if layout:
+			entry['ldr'] = lego_ldraw.render_ldraw(layout, 'qr.ldr').decode()
+			entry['csv'] = lego_ldraw.render_csv(layout).decode()
+		finalists.append(entry)
+	result['finalists'] = finalists
 	args = ['python3', 'qr_generate.py', '--url=' + options['text'], '--style', options['style']]
+	if optimize:
+		args.append('--optimize')
 	for key in ('foreground', 'background', 'logo'):
 		if options.get(key):
 			args.append('--' + key + '=' + options[key])
@@ -40,6 +53,18 @@ def preview(settings: str, logo_bytes: object | None) -> str:
 		args.extend(['--gradient', *options['gradient']])
 	result['command'] = 'source source_me.sh && ' + shlex.join(args)
 	return json.dumps(result)
+
+
+#============================================
+def build_zip(svg: str, ldr: str, csv: str, angled: object) -> bytes:
+	"""Bundle the selected layout with its simulated angled view."""
+	output = io.BytesIO()
+	with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
+		archive.writestr('qr.svg', svg)
+		archive.writestr('qr.ldr', ldr)
+		archive.writestr('qr.csv', csv)
+		archive.writestr('qr.angled.png', angled.to_py())
+	return output.getvalue()
 
 
 #============================================

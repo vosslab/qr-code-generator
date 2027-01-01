@@ -71,7 +71,7 @@ def parse_args() -> tuple[argparse.ArgumentParser, argparse.Namespace]:
 		metavar=('START', 'END'), help='diagonal gradient using two #RRGGBB colors')
 	parser.add_argument('--lossless', action='store_true', help='encode WebP losslessly (default: quality 95)')
 	parser.add_argument('--optimize', action='store_true',
-		help='minimize LEGO Bubbles pieces with ZXing and Apple Vision checks on macOS')
+		help='reduce LEGO Bubbles pieces while rewarding rings, with ZXing and Apple Vision checks on macOS')
 	parser.add_argument('--fill-baseplate', action=argparse.BooleanOptionalAction,
 		help='fill the LEGO board by default. Disable for a full four-stud border')
 	args = parser.parse_args()
@@ -142,7 +142,7 @@ def main() -> None:
 			args.gradient, logo, args.fill_baseplate is not False)
 		outputs = {}
 		if args.optimize:
-			for candidate in anneal.candidates(qr, pieces):
+			for candidate in anneal.candidates(qr, pieces, prefer_rings=True, single_cost=2):
 				print(f'Checking {len(candidate)} pieces with ZXing and Apple Vision...', flush=True)
 				svg = lego_svg.render_svg(candidate)
 				image = render_output(svg, suffix, size, args.box_size, args.lossless)
