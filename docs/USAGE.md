@@ -94,9 +94,12 @@ source source_me.sh && python3 qr_generate.py -u https://niltc.org \
   --style lego-bubbles -B Green --optimize -o output/optimized.png
 ```
 
-The CLI runs six rounds of simulated annealing. It removes and restores data
-tiles (98138, 15535, 25269, 27925 and 79393), allowing open arcs while keeping
-the board and QR function patterns fixed. Choose a color such as Lime that
+The CLI runs six rounds of simulated annealing, then refines each finalist
+with a second pass. A 1 x 1 tile can become a 2 x 2 or 3 x 3 macaroni.
+The search can slide, rotate or resize arcs, build partial rings, rearrange
+clusters, or repair damaged codewords while changing tiles elsewhere.
+It keeps the first six results available in case a new layout fails to scan.
+The board and QR function patterns stay fixed. Choose a color such as Lime that
 supports the bubble parts. The CLI counts each 1 x 1 tile as two points and
 each other piece as one, then subtracts the following ring bonuses.
 Only arcs of the same diameter

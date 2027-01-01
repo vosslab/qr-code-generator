@@ -4,6 +4,10 @@
 
 ### Additions and New Features
 
+- Refine each local LEGO Bubbles finalist with additional part swaps, including
+  replacing single tiles with macaroni, shifting arcs, rebuilding clusters and
+  changing several regions together. Keep the original finalists for scan checks.
+
 - Count every 1 x 1 tile twice during local LEGO Bubbles refinement. Keep
   the actual quantities in the build files and the browser scoring unchanged.
 

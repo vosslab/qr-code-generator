@@ -102,9 +102,25 @@ def test_ring_scored_finalists(single_cost: int) -> None:
 	"""Check incremental scores against the remaining single tiles and arcs."""
 	qr, pieces = lego_mosaic.make_layout('https://niltc.org', 'lego-bubbles', None, 'Green')
 	layouts = anneal.candidates(qr, pieces, prefer_rings=True, single_cost=single_cost)
+	start = (pieces[0].width - len(qr.matrix)) // 2
+	words = lego_mosaic.data_words(qr)
+	blocks, capacity = anneal.correction_blocks(qr)
+	dark = {cell for cell in words if qr.matrix[cell[0]][cell[1]]}
+	fixed = {p for p in pieces[1:] if not anneal.coverage(p, start) <= words.keys()}
 	bonuses = {6: (0, 0, 2, 4, 10), 4: (0, 0, 1, 2, 5)}
 	ranks = []
 	for layout in layouts:
+		assert layout[0] == pieces[0] and fixed <= set(layout)
+		visible = set()
+		for tile in layout[1:]:
+			cells = anneal.coverage(tile, start)
+			assert visible.isdisjoint(cells)
+			visible.update(cells)
+			if tile not in fixed:
+				assert cells <= words.keys()
+		changed = {words[cell] for cell in (visible & words.keys()) ^ dark}
+		errors = collections.Counter(blocks[word] for word in changed if word < len(blocks))
+		assert all(count <= capacity for count in errors.values())
 		rings = collections.Counter()
 		for tile in layout:
 			if tile.part in ('27925', '79393'):
