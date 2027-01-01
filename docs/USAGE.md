@@ -235,6 +235,32 @@ This CLI option requires macOS with Swift, BrickLink Studio 2.0, POV-Ray,
 `cwebp` and the sibling renderer at `../LEGO/nilbc-web/devel/render_track_model.py`.
 Install `zxing-cpp` with the other packages in `pip_requirements.txt`.
 
+### Compare optimized layouts
+
+For a repeatable comparison, hold the payload, colors, profile, box size and
+round count fixed. Run the optimization command above with different
+`--seed` values and a fresh output name each time. Lower scores are better.
+Use the CSV for shopping. A score includes bonuses and penalties, so two
+designs with the same part count can score differently.
+
+The [README gallery](../README.md#from-pixels-to-studs) shows two results from
+the 16-design NILTC Set I experiment. I08 scored 296 under `flow` and I06
+scored 314 under `organic`. They use different weights, so compare them by
+eye or rescore both with one profile. Under `balanced`, I08 scores 320
+and I06 scores 326.
+The batch varied QR encodings and used 240 initial and 960 refinement rounds.
+The CLI uses the same `--rounds` value for both phases.
+
+Check the exact image you plan to distribute. In this batch, I14 passed both
+readers as a PNG but failed the two-reader check after conversion to WebP
+at quality 90. Using `cwebp -q 90 -sharp_yuv I14.png -o niltc_i14.webp`
+preserved enough detail for both readers in this case. Keep the original
+PNG if a conversion fails.
+
+<!-- screenshots:begin (managed by screenshot-docs) -->
+![NILTC I14 with Lime circles and a diagonal chain of curves after sharp YUV conversion](screenshots/niltc_i14.webp)
+<!-- screenshots:end -->
+
 ### Mondrian
 
 `lego-mondrian` uses Blue, Red, Yellow, and White tiles on a White baseplate.

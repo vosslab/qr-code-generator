@@ -1,18 +1,26 @@
 # qr-code-generator
 
-Create QR codes with the Python CLI or browser designer. Turn a link
-or text into a PNG, WebP, or SVG with custom colors, diagonal gradients,
-and optional center logos. Build LEGO QR mosaics with baseplate layouts, editable
-LDraw models, and parts lists.
+The browser designer and Python CLI turn links or text into QR codes for print,
+screens, and LEGO builds. Designers can add gradients and logos. Builders get
+an editable LDraw model and a parts list for each mosaic.
 
-## Scan a generated QR code
+[Open QR Designer](https://vosslab.github.io/qr-code-generator/) to try it in your browser.
 
-The blue-to-green QR code below uses rounded data modules. Scan it to open the
-[GitHub repository](https://github.com/vosslab/qr-code-generator).
+## From pixels to studs
+
+The blue gradient opens [this repository](https://github.com/vosslab/qr-code-generator).
+Both Lime mosaics open [NILTC](https://niltc.org). Compare the sweeping arcs
+in I08 with the smaller curves in I06. Select any image to see it at full size.
 
 <!-- screenshots:begin (managed by screenshot-docs) -->
-![Rounded blue-to-green QR code for the GitHub repository](docs/screenshots/repo_qr.webp)
+<a href="docs/screenshots/repo_qr.webp"><img src="docs/screenshots/repo_qr.webp" width="240" alt="Repository QR code with rounded blue-to-green modules"></a>
+<a href="docs/screenshots/niltc_i08.webp"><img src="docs/screenshots/niltc_i08.webp" width="240" alt="NILTC I08 with large Lime arcs sweeping across the lower left"></a>
+<a href="docs/screenshots/niltc_i06.webp"><img src="docs/screenshots/niltc_i06.webp" width="240" alt="NILTC I06 with small curves and round tiles on a Green baseplate"></a>
 <!-- screenshots:end -->
+
+The browser can check a preview with ZXing. The optional macOS optimizer
+checks flat and angled views with both ZXing and Apple Vision and needs
+[additional rendering tools](docs/USAGE.md#choose-an-aesthetic-profile-on-macos).
 
 ## Quick start
 
@@ -45,9 +53,25 @@ source source_me.sh && output/venv/bin/python3 qr_generate.py \
 - Pick from five data module styles and use a solid color or a two-color gradient.
 - Add a local PNG, JPEG, or WebP as a center logo. SVG exports embed the logo.
 
+## Build a LEGO mosaic
+
+Generate a standard Bubbles layout for the same link as the two optimized examples.
+
+```bash
+source source_me.sh && output/venv/bin/python3 qr_generate.py \
+  -u https://niltc.org --style lego-bubbles -o output/niltc-bubbles.svg
+```
+
+Preview the SVG, open `output/niltc-bubbles.ldr` in an LDraw editor, and use
+`output/niltc-bubbles.csv` to count parts. Try `lego-mondrian` with a new
+filename for a four-color design. Test the final build with a phone.
+
 ## Project documentation
 
-- [docs/USAGE.md](docs/USAGE.md) covers all CLI options, output formats, and logo constraints.
+- [Browser designer](docs/USAGE.md#browser-designer) covers preview checks and downloads.
+- [CLI usage](docs/USAGE.md) covers output formats, colors, and logo constraints.
+- [LEGO layouts](docs/USAGE.md#lego-baseplate-layouts) explains parts and baseplate sizes.
+- [Compare optimized layouts](docs/USAGE.md#compare-optimized-layouts) explains weights and scan checks.
 - [docs/E2E_TESTS.md](docs/E2E_TESTS.md) explains the end-to-end test workflow.
 - [docs/CHANGELOG.md](docs/CHANGELOG.md) records changes to the generator.
 

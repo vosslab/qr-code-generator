@@ -4,6 +4,10 @@
 
 ### Additions and New Features
 
+- Show two optimized NILTC mosaics in the README and document how to
+  compare scores and check converted images.
+- Add 16 Set I designs to the local NILTC picker after 960 refinement
+  rounds per design, preserving existing votes.
 - Score visual hierarchy, open space, rhythm, scale contrast and quadrant
   balance during local annealing and final ranking.
 - Reward matching connected arcs, domes and circles across the board's
